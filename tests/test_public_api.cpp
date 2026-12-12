@@ -15,6 +15,7 @@
 #include <iomanip>
 #include <iostream>
 #include <limits>
+#include <numbers>
 #include <sstream>
 #include <span>
 #include <stdexcept>
@@ -646,8 +647,13 @@ void check_tensor_and_errors(const sl2cfoamxx::LibraryConfig& initial)
                     "negative gamma started a computation before validation");
         }
     }
-    require(std::isfinite(compute_amplitude(DSpins{}, DIntertwiners{}, 0, 0.0)),
-            "zero gamma boundary rejected");
+    // At gamma = 0 the spherical booster is pi^3/120. At cutoff one the
+    // four triangles and three squares add 4/9 + 3/27 times the empty term.
+    const double a0 = std::pow(std::pow(std::numbers::pi, 3) / 120., 4);
+    require(relative_error(compute_amplitude(DSpins{}, DIntertwiners{}, 0, 0.0), a0) < 2e-12,
+            "zero-spin amplitude at cutoff zero");
+    require(relative_error(compute_amplitude(DSpins{}, DIntertwiners{}, 1, 0.0), 14. * a0 / 9.) < 2e-12,
+            "zero-spin amplitude at cutoff one");
     LibraryConfig invalid = initial;
     invalid.coherent_amplitude.pruning_ratio = -1.0;
     require_throws<std::invalid_argument>([&] { configure(invalid); },

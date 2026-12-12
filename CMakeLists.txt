@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.22)
 include(cmake/SelectMacOSGNU.cmake)
 
 project(sl2cfoamxx
-  VERSION 1.1.0
+  VERSION 1.2.0
   DESCRIPTION "High-performance sl2cfoam++ vertex amplitudes and tensors"
   LANGUAGES CXX
 )
@@ -300,10 +300,17 @@ target_link_libraries(sl2cfoamxx PRIVATE
 target_link_options(sl2cfoamxx PRIVATE
   $<$<PLATFORM_ID:Linux>:LINKER:--exclude-libs=ALL>)
 
+# The CPU kernels check finite values directly. Allow vector square roots
+# without an errno side effect, while retaining IEEE arithmetic.
+set(_cpu_options -fno-math-errno)
 if(ENABLE_NATIVE_ARCH)
-  target_compile_options(sl2cfoamxx PRIVATE
-    $<$<COMPILE_LANGUAGE:CXX>:-march=native>)
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm64)$")
+    list(APPEND _cpu_options -mcpu=native)
+  else()
+    list(APPEND _cpu_options -march=native)
+  endif()
 endif()
+target_compile_options(sl2cfoamxx PRIVATE "$<$<COMPILE_LANGUAGE:CXX>:${_cpu_options}>")
 # Host formulas deliberately use infinities and finite-value checks while
 # evaluating logarithmic special functions.  -ffast-math invalidates those
 # semantics, so the option below applies only to the CUDA kernels.
@@ -516,13 +523,15 @@ endif()
 # ==============================================================================
 
 if(BUILD_TESTING)
-  add_executable(test_booster_recurrence tests/test_booster_recurrence.cpp)
-  target_include_directories(test_booster_recurrence PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
-  target_link_libraries(test_booster_recurrence PRIVATE
-    sl2cfoamxx::sl2cfoamxx OpenMP::OpenMP_CXX)
-  add_test(NAME booster_recurrence COMMAND test_booster_recurrence)
-  set_tests_properties(booster_recurrence PROPERTIES
-    LABELS "cpu;numerical" ENVIRONMENT "OMP_NUM_THREADS=2" TIMEOUT 60)
+  foreach(name booster_recurrence closed_seed gaussian_constructor b4_blocks)
+    add_executable(test_${name} tests/test_${name}.cpp)
+    target_include_directories(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
+    target_compile_options(test_${name} PRIVATE ${_cpu_options})
+    target_link_libraries(test_${name} PRIVATE sl2cfoamxx::sl2cfoamxx OpenMP::OpenMP_CXX)
+    add_test(NAME ${name} COMMAND test_${name})
+    set_tests_properties(${name} PROPERTIES
+      LABELS "cpu;numerical" ENVIRONMENT "OMP_NUM_THREADS=2" TIMEOUT 60)
+  endforeach()
 
   add_executable(test_public_api tests/test_public_api.cpp)
   target_link_libraries(test_public_api PRIVATE
@@ -546,6 +555,8 @@ endif()
 set(_sl2cfoamxx_cmake_install_dir
     "${CMAKE_INSTALL_LIBDIR}/cmake/sl2cfoamxx")
 
+install(FILES third-party/lapack_eigen/LICENSE.txt
+  DESTINATION "${CMAKE_INSTALL_DATADIR}/licenses/sl2cfoamxx/lapack_eigen")
 install(TARGETS sl2cfoamxx
   EXPORT sl2cfoamxxTargets
   ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"

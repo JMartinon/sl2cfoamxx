@@ -1,32 +1,37 @@
 // SPDX-FileCopyrightText: 2026 Jeremy Martinon
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-
 #pragma once
 
-#include <vector>
-#include <array>
-#include <complex>
-#include <cmath>
-#include <cstring>
+#if defined(__FAST_MATH__) || (defined(__FINITE_MATH_ONLY__) && __FINITE_MATH_ONLY__ > 0)
+#error "Booster evaluation requires IEEE finite-value checks"
+#endif
+
 #include <algorithm>
+#include <array>
+#include <atomic>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <iostream>
-#include "core/OpenMp.hpp"
-#include <limits>
 #include <cstdlib>
-#include <thread>
+#include <cstring>
+#include <exception>
 #include <fstream>
-#include <sstream>
+#include <iostream>
+#include <limits>
+#include <memory>
+#include <numeric>
 #include <set>
-#include <string>
-#include <utility>
 #include <span>
+#include <sstream>
 #include <stdexcept>
+#include <string>
+#include <thread>
+#include <utility>
+#include <vector>
 
+#include "core/OpenMp.hpp"
 #include "sl2cfoamxx/types.hpp"
-
 
 #if defined(__APPLE__)
 #include <sys/types.h>
@@ -34,12 +39,12 @@
 #endif
 
 #include "boosters/B4_function.hpp"
-#include "boosters/B4Quadrature.hpp"
+#include "boosters/ClosedKappaSeed.hpp"
+#include "boosters/B4AdaptedGaussian.hpp"
 #include "core/Failure.hpp"
 #include "core/LowLevelTuning.hpp"
 #include "core/tensors.hpp"
 #include "core/utils.hpp"
-
 
 //===================
 // Simplicity constraint
@@ -59,7 +64,6 @@ inline double simplicity_constraint(
     }
     throw std::invalid_argument("unknown simplicity-constraint prescription");
 }
-
 
 // ============================================================================
 // OpenMP runtime policy
@@ -259,92 +263,14 @@ inline int b4_choose_num_threads_for_group_work(
 }
 
 // -----------------------------------------------------------------------------
-// Diagnostics switches
+// The adapted Gaussian order varies by sector, so the last tile can be partial.
 // -----------------------------------------------------------------------------
-//
-// Keep these as compile-time constants, not runtime booleans.
-//
-// If B4_ENABLE_TIMING == 0, the compiler completely removes the omp_get_wtime()
-// calls and timing accumulation, avoiding measurement overhead in hot loops.
-//
-// Enable with:
-//   -DB4_ENABLE_TIMING=1
-//
-// Disable, default:
-//   -DB4_ENABLE_TIMING=0
-
-#ifndef B4_ENABLE_TIMING
-#define B4_ENABLE_TIMING 0
-#endif
 
 #ifndef B4_ENABLE_DIAGNOSTICS
 #define B4_ENABLE_DIAGNOSTICS 0
 #endif
 
-// Diagnostic timing container.
-// One instance is used per OpenMP thread.
-//
-// alignas(64) avoids false sharing: without it, different threads could update
-// timing counters that live on the same cache line, which would poison the
-// measurement with cache-coherency traffic.
-struct ThreadTimingZ {
-    double kappa12_seconds  = 0.0;
-    double kappa34_seconds  = 0.0;
-    double contract_seconds = 0.0;
-    double clear_seconds    = 0.0;
-
-    std::uint64_t tiles = 0;
-};
-
-#ifndef B4_ENABLE_WORK_DIAGNOSTICS
-#define B4_ENABLE_WORK_DIAGNOSTICS B4_ENABLE_TIMING
-#endif
-
-inline std::uint64_t b4_fnv1a_hash_int_span(std::span<const int> vals) noexcept {
-    std::uint64_t h = 1469598103934665603ull;
-    for (int v : vals) {
-        h ^= static_cast<std::uint64_t>(static_cast<std::uint32_t>(v));
-        h *= 1099511628211ull;
-    }
-    return h;
-}
-
-inline void b4_print_int_span_stats(const char* name, std::span<const int> vals) {
-    std::cerr << "  " << name << ": size=" << vals.size();
-
-    if (vals.empty()) {
-        std::cerr << ", empty\n";
-        return;
-    }
-
-    const auto [mn_it, mx_it] = std::minmax_element(vals.begin(), vals.end());
-
-    std::cerr << ", first=" << vals.front()
-              << ", last=" << vals.back()
-              << ", min=" << *mn_it
-              << ", max=" << *mx_it
-              << ", hash=" << b4_fnv1a_hash_int_span(vals)
-              << "\n";
-}
-using C = std::complex<double>;
-
-constexpr double B4_PI  = 3.141592653589793238462643383279502884;
-constexpr double B4_LN2 = 0.693147180559945309417232121458176568;
-
-constexpr int V_LEN = GL64_SPLIT_N;
-
-// Rho-lane tile used by the vectorized/tiled DP executor.
-// Try 4, 8, 16. On many x86 CPUs, 8 is a good first choice.
-static_assert(V_LEN % 4 == 0 && V_LEN % 8 == 0 && V_LEN % 16 == 0,
-              "supported rho tiles must divide the quadrature length");
-
-// Scratch values reused by both rank-4 and rank-5 harvesters. Keeping each
-// component cache-line aligned gives the vectorized loops independent streams.
-template <int RhoTile>
-struct RhoComplexTileZ {
-    alignas(64) double R[RhoTile];
-    alignas(64) double I[RhoTile];
-};
+constexpr double B4_PI = 3.141592653589793238462643383279502884;
 
 inline int b4_resolve_rho_tile(std::uint32_t requested)
 {
@@ -354,18 +280,6 @@ inline int b4_resolve_rho_tile(std::uint32_t requested)
     return static_cast<int>(
         sl2cfoamxx::detail::effective_booster_rho_tile(requested));
 }
-
-#if defined(__GNUC__) || defined(__clang__)
-#define B4_NOINLINE __attribute__((noinline))
-#else
-#define B4_NOINLINE
-#endif
-
-// ----------------------------------------------------------------------------
-// SMALL HELPERS
-// ----------------------------------------------------------------------------
-
-
 
 template <int Rank>
 inline std::size_t flat_tensor_index(
@@ -441,17 +355,88 @@ inline int ws_flat_idx_precomputed(
 // GEOMETRY CACHE
 // ----------------------------------------------------------------------------
 
+namespace b4block {
+
+// All workers still reach the worksharing barriers after a setup or
+// evaluation failure. Only the first writer publishes an exception, which
+// is consumed by the caller after the parallel region has joined.
+struct ParallelFailure {
+    std::atomic<bool> failed{false};
+    std::exception_ptr error;
+    void capture() noexcept {
+        if (!failed.exchange(true)) error = std::current_exception();
+    }
+    void check() const {
+        if (error) std::rethrow_exception(error);
+    }
+};
+
+inline std::size_t product(std::initializer_list<std::size_t> factors) {
+    std::size_t result = 1;
+    for (auto n : factors) {
+        if (n && result > std::numeric_limits<std::size_t>::max() / n)
+            throw b4utils::ResourceLimitFailure("booster extent product overflows size_t");
+        result *= n;
+    }
+    return result;
+}
+
+// Packed recurrence indices are signed int during geometry construction and
+// use 16 bits for the doubled coupled spin on the tape. Check with both
+// lower halo cells present before deriving any strides or allocating memory.
+inline std::size_t workspace_cells(int n1, int n2, int nj) {
+    if (n1 <= 0 || n2 <= 0 || nj <= 0 || nj > 32768)
+        throw b4utils::ResourceLimitFailure("booster recurrence spin exceeds tape capacity");
+    const auto n = product({std::size_t(n1)+2, std::size_t(n2)+2, std::size_t(nj)+2});
+    if (n > std::numeric_limits<int>::max())
+        throw b4utils::ResourceLimitFailure("booster recurrence workspace exceeds packed index range");
+    return n;
+}
+
+inline std::size_t output_size(const std::array<int, 4>& spins,
+                              const std::array<std::size_t, 3>& dim,
+                              const std::array<std::size_t, 3>& origin,
+                              std::span<const int> physical, std::span<const int> lifted,
+                              std::size_t available) {
+    if (physical.empty() || lifted.empty() || !dim[0] || !dim[1] || !dim[2]) return 0;
+    const auto cells = product({dim[0], dim[1], dim[2]});
+    const auto n = product({cells, physical.size(), lifted.size()});
+    if (n > available || cells > std::numeric_limits<int>::max() ||
+        physical.size() > std::numeric_limits<int>::max() || lifted.size() > std::numeric_limits<int>::max())
+        throw b4utils::ResourceLimitFailure("booster output exceeds tensor or packed task capacity");
+    // Leave room for the sum of all four doubled lifted spins.
+    constexpr int bound = std::numeric_limits<int>::max() / 8;
+    for (int j : spins)
+        if (j < 0 || j > bound) throw std::invalid_argument("invalid booster boundary spin");
+    for (int axis = 0; axis < 3; ++axis)
+        if (origin[axis] > bound/2 || dim[axis]-1 > bound/2 - origin[axis])
+            throw b4utils::ResourceLimitFailure("booster lift extent exceeds packed range");
+    for (int i : physical) {
+        if (i < 0 || i > 2*bound || !triangle_condition(spins[0], spins[1], i) ||
+            !triangle_condition(spins[2], spins[3], i))
+            throw std::invalid_argument("invalid physical booster intertwiner");
+    }
+    for (int k : lifted)
+        if (k < 0 || k > 4*bound || ((k ^ physical.front()) & 1))
+            throw std::invalid_argument("invalid lifted booster intertwiner");
+    return n;
+}
+
+} // namespace b4block
+
 struct PureGeomEntryZ {
-    uint8_t branch;
+    // The array slot identifies the branch. A zero inverse lhs marks an
+    // unavailable identity, avoiding an otherwise padded byte per entry.
     double inv_lhs;
     double g_t1;
     double g_t2;
     double g_t3;
     double g_t4;
 };
+static_assert(sizeof(PureGeomEntryZ) == 5 * sizeof(double));
 
 struct PureGeomCacheZ {
-    std::vector<PureGeomEntryZ> entries;
+    std::vector<std::array<PureGeomEntryZ, 3>> entries;
 
     int dim1 = 0;
     int dim2 = 0;
@@ -475,14 +460,20 @@ struct PureGeomCacheZ {
         dim2 = (Dl2_max - DJ2_min) / 2 + 1;
         dim3 = (DmaxJ   - DJ_min ) / 2 + 1;
 
+        b4block::workspace_cells(dim1, dim2, dim3);
         entries.assign(
             static_cast<std::size_t>(dim1) *
             static_cast<std::size_t>(dim2) *
             static_cast<std::size_t>(dim3),
-            PureGeomEntryZ{0, 0.0, 0.0, 0.0, 0.0, 0.0}
+            std::array<PureGeomEntryZ, 3>{}
         );
 
-#pragma omp parallel for schedule(static, 1)
+        const auto physical = [=](int d1, int d2, int d) {
+            return d1 >= Dnu1 && d2 >= Dnu2 && d >= 0 &&
+                   d >= iabs_int(d1 - d2) && d <= d1 + d2;
+        };
+
+#pragma omp parallel for schedule(static, 1) if(entries.size() >= 8192)
         for (int DJ1 = DJ1_min; DJ1 <= Dl1_max; DJ1 += 2) {
             double J1  = 0.5 * DJ1;
             double jj1 = J1 - 1.0;
@@ -525,210 +516,113 @@ struct PureGeomCacheZ {
                         (J + J1 - J2) *
                         (J - J1 + J2);
 
-                    PureGeomEntryZ e{0, 0.0, 0.0, 0.0, 0.0, 0.0};
-
-                    // When both lowering identities apply, lower the leg farther
-                    // above its own minimum. Ties keep the original first route.
                     const bool first_available = canJ1 && radJ1 > 0.0;
                     const bool second_available = canJ2 && radJ2 > 0.0;
-                    const bool prefer_first = DJ1 - Dnu1 >= DJ2 - Dnu2;
-                    if (first_available && (!second_available || prefer_first)) {
-                        e.branch = 1;
+                    for (int route = 1; route <= 3; ++route) {
+                        PureGeomEntryZ e{};
+                        if (route == 1 && first_available) {
+                            e.inv_lhs =
+                                std::sqrt((2.0 * jj1 + 1.0) * (2.0 * jj1 + 3.0)) /
+                                std::sqrt(radJ1);
 
-                        e.inv_lhs =
-                            std::sqrt((2.0 * jj1 + 1.0) * (2.0 * jj1 + 3.0)) /
-                            std::sqrt(radJ1);
+                            e.g_t1 =
+                                std::sqrt((J - jj1 + J2) * (J + jj1 + J2 + 1.0));
 
-                        e.g_t1 =
-                            std::sqrt((J - jj1 + J2) * (J + jj1 + J2 + 1.0));
+                            e.g_t2 =
+                                (physical(DJ1 - 2, DJ2, DJ - 2))
+                                    ? ((jj1 + 1.0) / J) *
+                                      std::sqrt((J + jj1 - J2) * (-J + jj1 + J2 + 1.0))
+                                    : 0.0;
 
-                        e.g_t2 =
-                            (DJ >= 2)
-                                ? ((jj1 + 1.0) / J) *
-                                  std::sqrt((J + jj1 - J2) * (-J + jj1 + J2 + 1.0))
-                                : 0.0;
+                            e.g_t3 =
+                                (physical(DJ1 - 4, DJ2, DJ))
+                                    ? ((jj1 + 1.0) / jj1) *
+                                      std::sqrt(
+                                          (-J + jj1 + J2) *
+                                          ( J + jj1 - J2) *
+                                          ( J - jj1 + J2) *
+                                          ( J - jj1 + J2 + 1.0)
+                                      ) /
+                                      std::sqrt((2.0 * jj1 + 1.0) * (2.0 * jj1 - 1.0))
+                                    : 0.0;
 
-                        e.g_t3 =
-                            (DJ1 >= 4)
-                                ? ((jj1 + 1.0) / jj1) *
-                                  std::sqrt(
-                                      (-J + jj1 + J2) *
-                                      ( J + jj1 - J2) *
-                                      ( J - jj1 + J2) *
-                                      ( J - jj1 + J2 + 1.0)
-                                  ) /
-                                  std::sqrt((2.0 * jj1 + 1.0) * (2.0 * jj1 - 1.0))
-                                : 0.0;
+                            e.g_t4 =
+                                (physical(DJ1 - 2, DJ2 - 2, DJ))
+                                    ? -((jj1 + 1.0) / J2) *
+                                      std::sqrt((2.0 * J2 + 1.0) / (2.0 * J2 - 1.0)) *
+                                      std::sqrt((J + jj1 - J2 + 1.0) * (-J + jj1 + J2))
+                                    : 0.0;
+                        } else if (route == 2 && second_available) {
+                            e.inv_lhs =
+                                std::sqrt((2.0 * jj2 + 1.0) * (2.0 * jj2 + 3.0)) /
+                                std::sqrt(radJ2);
 
-                        e.g_t4 =
-                            (DJ2 >= 2)
-                                ? -((jj1 + 1.0) / J2) *
-                                  std::sqrt((2.0 * J2 + 1.0) / (2.0 * J2 - 1.0)) *
-                                  std::sqrt((J + jj1 - J2 + 1.0) * (-J + jj1 + J2))
-                                : 0.0;
-                    } else if (second_available) {
-                        e.branch = 2;
+                            e.g_t1 =
+                                std::sqrt((J + J1 - jj2) * (J + J1 + jj2 + 1.0));
 
-                        e.inv_lhs =
-                            std::sqrt((2.0 * jj2 + 1.0) * (2.0 * jj2 + 3.0)) /
-                            std::sqrt(radJ2);
+                            e.g_t2 =
+                                (physical(DJ1, DJ2 - 2, DJ - 2))
+                                    ? ((jj2 + 1.0) / J) *
+                                      std::sqrt((J - J1 + jj2) * (-J + J1 + jj2 + 1.0))
+                                    : 0.0;
 
-                        e.g_t1 =
-                            std::sqrt((J + J1 - jj2) * (J + J1 + jj2 + 1.0));
+                            e.g_t3 =
+                                (physical(DJ1 - 2, DJ2 - 2, DJ))
+                                    ? -((jj2 + 1.0) / J1) *
+                                      std::sqrt((2.0 * J1 + 1.0) / (2.0 * J1 - 1.0)) *
+                                      std::sqrt((J - J1 + jj2 + 1.0) * (-J + J1 + jj2))
+                                    : 0.0;
 
-                        e.g_t2 =
-                            (DJ >= 2)
-                                ? ((jj2 + 1.0) / J) *
-                                  std::sqrt((J - J1 + jj2) * (-J + J1 + jj2 + 1.0))
-                                : 0.0;
+                            e.g_t4 =
+                                (physical(DJ1, DJ2 - 4, DJ))
+                                    ? ((jj2 + 1.0) / jj2) *
+                                      std::sqrt(
+                                          (-J + J1 + jj2) *
+                                          ( J + J1 - jj2) *
+                                          ( J + J1 - jj2 + 1.0) *
+                                          ( J - J1 + jj2)
+                                      ) /
+                                      std::sqrt((2.0 * jj2 + 1.0) * (2.0 * jj2 - 1.0))
+                                    : 0.0;
+                        } else if (route == 3 && radJ > 0.0) {
+                            e.inv_lhs =
+                                (2.0 * jj + 1.0) /
+                                std::sqrt(radJ);
 
-                        e.g_t3 =
-                            (DJ1 >= 2)
-                                ? -((jj2 + 1.0) / J1) *
-                                  std::sqrt((2.0 * J1 + 1.0) / (2.0 * J1 - 1.0)) *
-                                  std::sqrt((J - J1 + jj2 + 1.0) * (-J + J1 + jj2))
-                                : 0.0;
+                            e.g_t1 =
+                                std::sqrt((jj + J1 + J2 + 1.0) * (-jj + J1 + J2));
 
-                        e.g_t4 =
-                            (DJ2 >= 4)
-                                ? ((jj2 + 1.0) / jj2) *
-                                  std::sqrt(
-                                      (-J + J1 + jj2) *
-                                      ( J + J1 - jj2) *
-                                      ( J + J1 - jj2 + 1.0) *
-                                      ( J - J1 + jj2)
-                                  ) /
-                                  std::sqrt((2.0 * jj2 + 1.0) * (2.0 * jj2 - 1.0))
-                                : 0.0;
-                    } else if (radJ > 0.0) {
-                        e.branch = 3;
+                            e.g_t2 =
+                                (physical(DJ1, DJ2, DJ - 4))
+                                    ? ((jj + 1.0) / (jj * (2.0 * jj + 1.0))) *
+                                      std::sqrt(
+                                          ( jj + J1 - J2) *
+                                          ( jj - J1 + J2) *
+                                          (-jj + J1 + J2) *
+                                          (1.0 - jj + J1 + J2)
+                                      )
+                                    : 0.0;
 
-                        e.inv_lhs =
-                            (2.0 * jj + 1.0) /
-                            std::sqrt(radJ);
+                            e.g_t3 =
+                                (physical(DJ1 - 2, DJ2, DJ - 2))
+                                    ? ((jj + 1.0) / J1) *
+                                      std::sqrt((2.0 * J1 + 1.0) / (2.0 * J1 - 1.0)) *
+                                      std::sqrt((jj + J1 - J2) * (1.0 + jj - J1 + J2))
+                                    : 0.0;
 
-                        e.g_t1 =
-                            std::sqrt((jj + J1 + J2 + 1.0) * (-jj + J1 + J2));
+                            e.g_t4 =
+                                (physical(DJ1, DJ2 - 2, DJ - 2))
+                                    ? ((jj + 1.0) / J2) *
+                                      std::sqrt((2.0 * J2 + 1.0) / (2.0 * J2 - 1.0)) *
+                                      std::sqrt((1.0 + jj + J1 - J2) * (jj - J1 + J2))
+                                    : 0.0;
+                        }
 
-                        e.g_t2 =
-                            (DJ >= 4)
-                                ? ((jj + 1.0) / (jj * (2.0 * jj + 1.0))) *
-                                  std::sqrt(
-                                      ( jj + J1 - J2) *
-                                      ( jj - J1 + J2) *
-                                      (-jj + J1 + J2) *
-                                      (1.0 - jj + J1 + J2)
-                                  )
-                                : 0.0;
-
-                        e.g_t3 =
-                            (DJ1 >= 2)
-                                ? ((jj + 1.0) / J1) *
-                                  std::sqrt((2.0 * J1 + 1.0) / (2.0 * J1 - 1.0)) *
-                                  std::sqrt((jj + J1 - J2) * (1.0 + jj - J1 + J2))
-                                : 0.0;
-
-                        e.g_t4 =
-                            (DJ2 >= 2)
-                                ? ((jj + 1.0) / J2) *
-                                  std::sqrt((2.0 * J2 + 1.0) / (2.0 * J2 - 1.0)) *
-                                  std::sqrt((1.0 + jj + J1 - J2) * (jj - J1 + J2))
-                                : 0.0;
+                        entries[idx][route - 1] = e;
                     }
-
-                    entries[idx] = e;
                 }
             }
         }
-    }
-};
-
-// ----------------------------------------------------------------------------
-// SEED 3J CACHE
-// ----------------------------------------------------------------------------
-
-struct KappaSeed3jRowZ {
-    bool valid = false;
-
-    int Dnu    = 0;
-    int seedJ1 = 0;
-    int seedJ2 = 0;
-    int seedJ  = 0;
-
-    std::vector<double> vec3j;
-};
-
-inline bool compute_kappa_seed_geometry(
-    int Dnu1,
-    int Dnu2,
-    int Dnu,
-    int DmaxJ,
-    int& seedJ1,
-    int& seedJ2,
-    int& seedJ)
-{
-    seedJ1 = Dnu1;
-    seedJ2 = Dnu2;
-
-    if (iabs_int(Dnu1 - Dnu2) <= Dnu && Dnu <= Dnu1 + Dnu2) {
-        seedJ = Dnu;
-    } else if (Dnu1 > Dnu2 + Dnu) {
-        seedJ = Dnu1 - Dnu2;
-    } else if (Dnu2 > Dnu1 + Dnu) {
-        seedJ = Dnu2 - Dnu1;
-    } else {
-        return false;
-    }
-
-    return
-        seedJ <= DmaxJ &&
-        seedJ >= Dnu &&
-        seedJ >= iabs_int(seedJ1 - seedJ2) &&
-        seedJ <= seedJ1 + seedJ2;
-}
-
-struct KappaSeed3jCacheZ {
-    int Dnu1  = 0;
-    int Dnu2  = 0;
-    int DmaxJ = 0;
-
-    std::vector<KappaSeed3jRowZ> rows;
-
-    void init(int Dnu1_in, int Dnu2_in, int DmaxJ_in) {
-        Dnu1  = Dnu1_in;
-        Dnu2  = Dnu2_in;
-        DmaxJ = DmaxJ_in;
-
-        rows.assign(DmaxJ + 1, KappaSeed3jRowZ{});
-
-        for (int Dnu = 0; Dnu <= DmaxJ; ++Dnu) {
-            int seedJ1;
-            int seedJ2;
-            int seedJ;
-
-            if (!compute_kappa_seed_geometry(Dnu1, Dnu2, Dnu, DmaxJ, seedJ1, seedJ2, seedJ)) {
-                continue;
-            }
-
-            KappaSeed3jRowZ row;
-
-            row.Dnu    = Dnu;
-            row.seedJ1 = seedJ1;
-            row.seedJ2 = seedJ2;
-            row.seedJ  = seedJ;
-
-            row.vec3j = GetVec3j(seedJ1, seedJ2, Dnu, seedJ);
-            row.valid = !row.vec3j.empty();
-
-            rows[Dnu] = std::move(row);
-        }
-    }
-
-    inline const KappaSeed3jRowZ* get(int Dnu) const noexcept {
-        return
-            (Dnu >= 0 && Dnu <= DmaxJ && rows[Dnu].valid)
-                ? &rows[Dnu]
-                : nullptr;
     }
 };
 
@@ -755,6 +649,7 @@ struct ThreadWorkspaceZ {
     }
 
     void resize(int max_dim1, int max_dim2, int max_dim3) {
+        b4block::workspace_cells(max_dim1, max_dim2, max_dim3);
         stride2 = max_dim3 + 2;
         stride1 = (max_dim2 + 2) * stride2;
 
@@ -792,27 +687,28 @@ struct ThreadWorkspaceTileZ {
     b4utils::AlignedBuffer<double> rho_sq_nrjj;
     b4utils::AlignedBuffer<double> rho_inv_sq_nrjj;
     b4utils::AlignedBuffer<double> rho_sq_nrj_inv;
-    
+
     int stride1 = 0;
     int stride2 = 0;
     int DJ1_min = 0;
     int DJ2_min = 0;
     int DJ_min  = 0;
     std::size_t active_size = 0;
-    
+
     void init_dims(int min1, int min2, int min3) {
         DJ1_min = min1;
         DJ2_min = min2;
         DJ_min  = min3;
     }
-    
+
     void resize(int max_dim1, int max_dim2, int max_dim3) {
+        b4block::workspace_cells(max_dim1, max_dim2, max_dim3);
         stride2 = max_dim3 + 2;
         stride1 = (max_dim2 + 2) * stride2;
         active_size = static_cast<std::size_t>(max_dim1 + 2) * static_cast<std::size_t>(stride1);
-        
-        // Interleave R and I: Size is active_size * RhoTile * 2.
-        const std::size_t n = active_size * RhoTile * 2;
+
+        // Exact rephasing stores one real value per cell and spectral lane.
+        const std::size_t n = b4block::product({active_size, RhoTile});
         if (z.size() < n) {
             z.resize(n, 0.0);
         }
@@ -834,47 +730,36 @@ struct ThreadWorkspaceTileZ {
         rho_inv_sq_nrjj.resize_discard(count);
         rho_sq_nrj_inv.resize_discard(count);
     }
-    
+
     inline int get_idx(int DJ1, int DJ2, int DJ) const noexcept {
         return ((DJ1 - DJ1_min) / 2 + 2) * stride1 + ((DJ2 - DJ2_min) / 2 + 2) * stride2 + ((DJ  - DJ_min ) / 2 + 2);
     }
-    
-    // R and I are now perfectly adjacent in memory!
+
+    // The real F table is contiguous over spectral lanes.
     inline double* cell_R(int idx) noexcept {
-        return z.data() + static_cast<std::size_t>(idx) * (RhoTile * 2);
+        return z.data() + static_cast<std::size_t>(idx) * RhoTile;
     }
-    
-    inline double* cell_I(int idx) noexcept {
-        return z.data() + static_cast<std::size_t>(idx) * (RhoTile * 2) + RhoTile;
-    }
-    
+
     inline const double* cell_R(int idx) const noexcept {
-        return z.data() + static_cast<std::size_t>(idx) * (RhoTile * 2);
+        return z.data() + static_cast<std::size_t>(idx) * RhoTile;
     }
-    
-    inline const double* cell_I(int idx) const noexcept {
-        return z.data() + static_cast<std::size_t>(idx) * (RhoTile * 2) + RhoTile;
-    }
+
 };
 
 // ----------------------------------------------------------------------------
 // TAPE STRUCTURES
 // ----------------------------------------------------------------------------
 
-struct BranchOpZ {
+// One operation per target. Each branch uses an affine alpha(rho), one
+// Q-dependent coefficient, and two constants. No temporary candidate tables.
+struct FusedOpZ {
     uint32_t ic;
     uint16_t dj;
-    double t1A;
-    double t1B;
-    double t2C;
-    double t3C;
-    double t4C;
+    uint8_t mask;
+    uint8_t reserved = 0;
+    double c[3][5]{};
 };
-
-struct BranchTapeZ {
-    std::vector<BranchOpZ> ops;
-    void clear() { ops.clear(); }
-};
+static_assert(sizeof(FusedOpZ) == 128);
 
 struct TapeChunkZ {
     uint8_t kind;
@@ -882,93 +767,52 @@ struct TapeChunkZ {
     uint32_t end;
 };
 
-inline C kappaMin_seed_cached(
-    double rho1,
-    int Dnu1,
-    double rho2,
-    int Dnu2,
-    double rho,
-    int Dnu,
-    const KappaSeed3jCacheZ* cache,
-    const std::vector<double>& LF,
-    double logDen)
-{
-    if (cache != nullptr) {
-        if (const KappaSeed3jRowZ* row = cache->get(Dnu)) {
-            return kappaMinVec(
-                rho1,
-                row->seedJ1,
-                rho2,
-                row->seedJ2,
-                rho,
-                Dnu,
-                row->seedJ,
-                row->vec3j,
-                LF,
-                logDen
-            );
-        }
-    }
-
-    int seedJ1;
-    int seedJ2;
-    int seedJ;
-
-    if (!compute_kappa_seed_geometry(
-            Dnu1,
-            Dnu2,
-            Dnu,
-            std::numeric_limits<int>::max(),
-            seedJ1,
-            seedJ2,
-            seedJ))
-    {
-        return C(0.0, 0.0);
-    }
-
-    return kappaMin(
-        rho1,
-        seedJ1,
-        rho2,
-        seedJ2,
-        rho,
-        Dnu,
-        seedJ,
-        LF,
-        logDen
-    );
-}
-
 struct KappaTapeZ {
-    enum : uint8_t { CH_B1 = 1, CH_B2 = 2, CH_B3 = 3 };
-    
-    BranchTapeZ branch1;
-    BranchTapeZ branch2;
-    BranchTapeZ branch3;
-    
+    b4seed::Plan seed{};
+    // Buckets only specialize execution; chunks preserve the original DAG order.
+    std::array<std::vector<FusedOpZ>, 8> ops;
     std::vector<TapeChunkZ> chunks;
-    
     int max_DJ_needed = 0;
-    
+    double max_coefficient = 0.0;
+
     void clear_for_compile() {
-        branch1.clear(); branch2.clear(); branch3.clear();
+        for (auto& bucket : ops) bucket.clear();
         chunks.clear();
         max_DJ_needed = 0;
+        max_coefficient = 0.0;
     }
 
-    inline void note_chunk(uint8_t kind, uint32_t begin, uint32_t end) {
-        if (!chunks.empty() && chunks.back().kind == kind && chunks.back().end == begin) {
-            chunks.back().end = end;
-        } else {
-            chunks.push_back(TapeChunkZ{kind, begin, end});
+    inline void push_op(FusedOpZ& op, unsigned branch, uint32_t ic,
+                        uint32_t dj, double t1A, double t1B,
+                        double t2C, double t3C, double t4C) {
+        op.ic = ic;
+        op.dj = static_cast<uint16_t>(dj);
+        op.mask |= static_cast<uint8_t>(1u << branch);
+        // i*alpha*Z_center becomes +alpha*F_center. The three predecessors
+        // whose total spin is two below the target acquire a minus sign.
+        op.c[branch][0] = t1A;
+        op.c[branch][1] = t1B;
+        op.c[branch][2] = -t2C;
+        op.c[branch][3] = -t3C;
+        op.c[branch][4] = -t4C;
+    }
+
+    inline void append(FusedOpZ&& op) {
+        for (const auto& branch : op.c) {
+            for (double coefficient : branch) {
+                max_coefficient = std::max(max_coefficient, std::abs(coefficient));
+            }
         }
-    }
-
-
-    inline void push_op(BranchTapeZ& tape, uint8_t kind, uint32_t idx_curr, uint32_t rad_DJ, double t1A, double t1B, double t2C, double t3C, double t4C) {
-        const uint32_t pos = static_cast<uint32_t>(tape.ops.size());
-        tape.ops.push_back({idx_curr, static_cast<uint16_t>(rad_DJ), t1A, t1B, t2C, t3C, t4C});
-        note_chunk(kind, pos, pos + 1);
+        const uint8_t mask = op.mask;
+        auto& bucket = ops[mask];
+        const uint32_t pos = static_cast<uint32_t>(bucket.size());
+        bucket.push_back(std::move(op));
+        if (!chunks.empty() && chunks.back().kind == mask &&
+            chunks.back().end == pos) {
+            chunks.back().end = pos + 1;
+        } else {
+            chunks.push_back(TapeChunkZ{mask, pos, pos + 1});
+        }
     }
 
     void compile(
@@ -980,15 +824,19 @@ struct KappaTapeZ {
         int Dl2_max,
         int Dnu,
         int DmaxJ,
-        const PureGeomCacheZ& geom)
+        const PureGeomCacheZ& geom,
+        double external_logabs,
+        std::span<const double> log_factorials)
     {
         clear_for_compile();
+        if (DmaxJ > std::numeric_limits<uint16_t>::max()) {
+            throw std::overflow_error("recurrence doubled spin exceeds tape index capacity");
+        }
 
-        // Prevent heavy reallocations during compilation
-        branch1.ops.reserve(8192);
-        branch2.ops.reserve(8192);
-        branch3.ops.reserve(8192);
-        chunks.reserve(8192);
+        // Do not reserve a megabyte per active sector on a tiny block.
+        const std::size_t initial = std::min<std::size_t>(8192, geom.entries.size());
+        ops[7].reserve(initial);
+        chunks.reserve(initial);
 
         const int a = Dnu1;
         const int b = Dnu2;
@@ -1013,7 +861,7 @@ struct KappaTapeZ {
             (DmaxJ   - ws.DJ_min ) / 2 + 1
         );
 
-        std::fill(ws.protected_flag.begin(), ws.protected_flag.end(), 0);
+        // The fresh, value-initialized protected_flag is already zero.
 
         auto validQ = [&](int J1x, int J2x, int Jx) {
             return
@@ -1032,31 +880,10 @@ struct KappaTapeZ {
             ws.protected_flag[idx] = 1;
         };
 
-        int seedJ1;
-        int seedJ2;
-        int seedJ;
-
-        if (iabs_int(a - b) <= c && c <= a + b) {
-            seedJ1 = a;
-            seedJ2 = b;
-            seedJ  = c;
-        } else if (a > b + c) {
-            seedJ1 = a;
-            seedJ2 = b;
-            seedJ  = a - b;
-        } else if (b > a + c) {
-            seedJ1 = a;
-            seedJ2 = b;
-            seedJ  = b - a;
-        } else {
-            return;
-        }
-
-        if (!validQ(seedJ1, seedJ2, seedJ)) {
-            return;
-        }
-
-        protect(seedJ1, seedJ2, seedJ);
+        seed = b4seed::make_plan(a, b, c, external_logabs, log_factorials);
+        if (!validQ(a, b, seed.dJ0))
+            throw b4utils::InternalFailure("booster seed outside the coupled-spin workspace");
+        protect(a, b, seed.dJ0);
 
         if (a > b + c && c <= b) {
             for (int q = 0; q < (a - b - c) / 2; ++q) {
@@ -1207,102 +1034,103 @@ struct KappaTapeZ {
                         continue;
                     }
 
-                    const PureGeomEntryZ& e =
-                        geom.entries[
-                            ow_idx * geom.dim3 +
-                            (DJ - geom.DJ_min) / 2
-                        ];
+                    FusedOpZ op{};
+                    for (unsigned route = 0; route < 3; ++route) {
+                        const PureGeomEntryZ& e =
+                            geom.entries[
+                                ow_idx * geom.dim3 +
+                                (DJ - geom.DJ_min) / 2
+                            ][route];
 
-                    if (e.branch == 1) {
-                        const double J = 0.5 * DJ;
+                        if (route == 0 && e.inv_lhs > 0.0) {
+                            const double J = 0.5 * DJ;
 
-                        const double inv_J =
-                            (DJ == 0)
-                                ? 0.0
-                                : 1.0 / J;
+                            const double inv_J =
+                                (DJ == 0)
+                                    ? 0.0
+                                    : 1.0 / J;
 
-                        push_op(
-                            branch1,
-                            CH_B1,
-                            static_cast<uint32_t>(i_curr),
-                            static_cast<uint32_t>(DJ),
+                            push_op(
+                                op, 0,
+                                static_cast<uint32_t>(i_curr),
+                                static_cast<uint32_t>(DJ),
 
-                            (e.g_t1 * inv_sqNRJ1) *
-                                (-J1 * nu * inv_J) *
-                                e.inv_lhs,
+                                (e.g_t1 * inv_sqNRJ1) *
+                                    (-J1 * nu * inv_J) *
+                                    e.inv_lhs,
 
-                            (e.g_t1 * inv_sqNRJ1) *
-                                (J * C2_1 + f3_1 - J2 * C2_1) *
-                                e.inv_lhs,
+                                (e.g_t1 * inv_sqNRJ1) *
+                                    (J * C2_1 + f3_1 - J2 * C2_1) *
+                                    e.inv_lhs,
 
-                            e.g_t2 * inv_sqNRJ1 * e.inv_lhs,
-                            e.g_t3 * sqNR1 * inv_sqNRJ1 * e.inv_lhs,
-                            e.g_t4 * sqNRJ2 * inv_sqNRJ1 * e.inv_lhs
-                        );
-                    } else if (e.branch == 2) {
-                        const double J = 0.5 * DJ;
+                                ((DJ - 2 >= c) ? e.g_t2 : 0.0) * inv_sqNRJ1 * e.inv_lhs,
+                                e.g_t3 * sqNR1 * inv_sqNRJ1 * e.inv_lhs,
+                                e.g_t4 * sqNRJ2 * inv_sqNRJ1 * e.inv_lhs
+                            );
+                        } else if (route == 1 && e.inv_lhs > 0.0) {
+                            const double J = 0.5 * DJ;
 
-                        const double inv_J =
-                            (DJ == 0)
-                                ? 0.0
-                                : 1.0 / J;
+                            const double inv_J =
+                                (DJ == 0)
+                                    ? 0.0
+                                    : 1.0 / J;
 
-                        const double inv_sqNRJ2 =
-                            (sqNRJ2 > 0.0)
-                                ? 1.0 / sqNRJ2
-                                : 0.0;
+                            const double inv_sqNRJ2 =
+                                (sqNRJ2 > 0.0)
+                                    ? 1.0 / sqNRJ2
+                                    : 0.0;
 
-                        push_op(
-                            branch2,
-                            CH_B2,
-                            static_cast<uint32_t>(i_curr),
-                            static_cast<uint32_t>(DJ),
+                            push_op(
+                                op, 1,
+                                static_cast<uint32_t>(i_curr),
+                                static_cast<uint32_t>(DJ),
 
-                            -(e.g_t1 * inv_sqNRJ2) *
-                                (-J2 * nu * inv_J) *
-                                e.inv_lhs,
+                                -(e.g_t1 * inv_sqNRJ2) *
+                                    (-J2 * nu * inv_J) *
+                                    e.inv_lhs,
 
-                            -(e.g_t1 * inv_sqNRJ2) *
-                                (J * C3_2 + f2_2 - J1 * C3_2) *
-                                e.inv_lhs,
+                                -(e.g_t1 * inv_sqNRJ2) *
+                                    (J * C3_2 + f2_2 - J1 * C3_2) *
+                                    e.inv_lhs,
 
-                            e.g_t2 * inv_sqNRJ2 * e.inv_lhs,
-                            e.g_t3 * sqNRJ1 * inv_sqNRJ2 * e.inv_lhs,
-                            e.g_t4 * sqNR2 * inv_sqNRJ2 * e.inv_lhs
-                        );
-                    } else if (e.branch == 3 && DJ > c) {
-                        const double J  = 0.5 * DJ;
-                        const double jj = J - 1.0;
+                                ((DJ - 2 >= c) ? e.g_t2 : 0.0) * inv_sqNRJ2 * e.inv_lhs,
+                                e.g_t3 * sqNRJ1 * inv_sqNRJ2 * e.inv_lhs,
+                                e.g_t4 * sqNR2 * inv_sqNRJ2 * e.inv_lhs
+                            );
+                        } else if (route == 2 && e.inv_lhs > 0.0 && DJ > c) {
+                            const double J  = 0.5 * DJ;
+                            const double jj = J - 1.0;
 
-                        const double inv_jj =
-                            (jj == 0.0)
-                                ? 0.0
-                                : 1.0 / jj;
+                            const double inv_jj =
+                                (jj == 0.0)
+                                    ? 0.0
+                                    : 1.0 / jj;
 
-                        push_op(
-                            branch3,
-                            CH_B3,
-                            static_cast<uint32_t>(i_curr),
-                            static_cast<uint32_t>(DJ),
+                            push_op(
+                                op, 2,
+                                static_cast<uint32_t>(i_curr),
+                                static_cast<uint32_t>(DJ),
 
-                            e.g_t1 *
-                                (C1_3_coeff * inv_jj) *
-                                e.inv_lhs,
+                                e.g_t1 *
+                                    (C1_3_coeff * inv_jj) *
+                                    e.inv_lhs,
 
-                            e.g_t1 *
-                                (J * C23_3) *
-                                e.inv_lhs,
+                                e.g_t1 *
+                                    (J * C23_3) *
+                                    e.inv_lhs,
 
-                            ((DJ - 4 >= c) ? e.g_t2 : 0.0) *
-                                e.inv_lhs,
+                                ((DJ - 4 >= c) ? e.g_t2 : 0.0) *
+                                    e.inv_lhs,
 
-                            ((DJ1 - 2 >= a) ? e.g_t3 * sqNRJ1 : 0.0) *
-                                e.inv_lhs,
+                                ((DJ1 - 2 >= a) ? e.g_t3 * sqNRJ1 : 0.0) *
+                                    e.inv_lhs,
 
-                            ((DJ2 - 2 >= b) ? e.g_t4 * sqNRJ2 : 0.0) *
-                                e.inv_lhs
-                        );
+                                ((DJ2 - 2 >= b) ? e.g_t4 * sqNRJ2 : 0.0) *
+                                    e.inv_lhs
+                            );
+                        }
                     }
+                    if (op.mask != 0) append(std::move(op));
                 }
 
             }
@@ -1320,158 +1148,169 @@ struct OutputZeroBlockZ {
 // TILE EXECUTOR BRANCH MICROKERNELS
 // ----------------------------------------------------------------------------
 
-template <int RhoTile>
-inline void execute_branch1_tile(
-                                 const BranchTapeZ& t, uint32_t begin, uint32_t end,
-                                 const double* __restrict rho, int npt,
-                                 ThreadWorkspaceTileZ<RhoTile>& ws, const double* __restrict RHO_sqNRJJ)
+// Combine all available predictions using w=1/(1+||c||_1^2).
+// Cross products remove three vector divisions in the three-branch interior.
+
+// Rare fallback: normalize inverse gains with hypot before squaring. The
+// smallest active hypot has weight one, so the denominator cannot underflow.
+// Kept outside the vectorized fast path by a once-per-tile bound below.
+template <unsigned Mask>
+inline double fused_consensus_scaled(double v1, double v2, double v3,
+                                     double a1, double a2, double a3)
 {
-    double* __restrict ZR = ws.z.data(); // Note: ws.z.data() is used now!
-    
-    const int stride1 = ws.stride1;
-    const int stride2 = ws.stride2;
-    
+    const double inf = std::numeric_limits<double>::infinity();
+    const double h1 = (Mask & 1) ? std::hypot(1.0, a1) : inf;
+    const double h2 = (Mask & 2) ? std::hypot(1.0, a2) : inf;
+    const double h3 = (Mask & 4) ? std::hypot(1.0, a3) : inf;
+    const double h = std::min({h1, h2, h3});
+    const double r1 = (Mask & 1) ? h / h1 : 0.0;
+    const double r2 = (Mask & 2) ? h / h2 : 0.0;
+    const double r3 = (Mask & 4) ? h / h3 : 0.0;
+    const double w1 = r1 * r1, w2 = r2 * r2, w3 = r3 * r3;
+    const double norm = 1.0 / (w1 + w2 + w3);
+    return (w1 * norm) * v1 + (w2 * norm) * v2 + (w3 * norm) * v3;
+}
+
+template <int RhoTile, unsigned Mask, bool FullTile, bool ScaleWeights>
+inline void execute_fused_tile_impl(
+    const std::vector<FusedOpZ>& ops, uint32_t begin, uint32_t end,
+    const double* __restrict rho, int npt,
+    ThreadWorkspaceTileZ<RhoTile>& ws,
+    const double* __restrict sq_table,
+    const double* __restrict inv_table,
+    const double* __restrict sqinv_table)
+{
+    static_assert(Mask >= 1 && Mask <= 7);
+    constexpr bool use1 = (Mask & 1) != 0;
+    constexpr bool use2 = (Mask & 2) != 0;
+    constexpr bool use3 = (Mask & 4) != 0;
+    constexpr int count = int(use1) + int(use2) + int(use3);
+    double* __restrict data = ws.z.data();
+    const int s1 = ws.stride1;
+    const int s2 = ws.stride2;
     for (uint32_t i = begin; i < end; ++i) {
-        const BranchOpZ& op = t.ops[i];
-        
+        const FusedOpZ& op = ops[i];
         const uint32_t ic = op.ic;
-        const uint32_t i1 = ic - stride1;
-        const uint32_t i2 = ic - stride1 - 1;
-        const uint32_t i3 = ic - 2 * stride1;
-        const uint32_t i4 = ic - stride1 - stride2;
-        
-        const double* __restrict R1 = ZR + static_cast<std::size_t>(i1) * (RhoTile * 2);
-        const double* __restrict I1 = R1 + RhoTile;
-        
-        const double* __restrict R2 = ZR + static_cast<std::size_t>(i2) * (RhoTile * 2);
-        const double* __restrict I2 = R2 + RhoTile;
-        
-        const double* __restrict R3 = ZR + static_cast<std::size_t>(i3) * (RhoTile * 2);
-        const double* __restrict I3 = R3 + RhoTile;
-        
-        const double* __restrict R4 = ZR + static_cast<std::size_t>(i4) * (RhoTile * 2);
-        const double* __restrict I4 = R4 + RhoTile;
-        
-        double* __restrict CR = ZR + static_cast<std::size_t>(ic) * (RhoTile * 2);
-        double* __restrict CI = CR + RhoTile;
-        
-        const double* __restrict sq = RHO_sqNRJJ + static_cast<std::size_t>(op.dj) * RhoTile;
-        
-        const double t1A = op.t1A; const double t1B = op.t1B;
-        const double t2C = op.t2C; const double t3 = op.t3C; const double t4 = op.t4C;
-        
+        const auto cell = [&](uint32_t idx) {
+            return data + static_cast<std::size_t>(idx) * RhoTile;
+        };
+        // Exactly nine distinct predecessor cells in the interior. Shared
+        // mixed predecessors are loaded once into SIMD registers below.
+        const double* __restrict p1 = cell(ic - s1);
+        const double* __restrict p2 = cell(ic - s2);
+        const double* __restrict p3 = cell(ic - 1);
+        const double* __restrict p11 = cell(ic - 2 * s1);
+        const double* __restrict p22 = cell(ic - 2 * s2);
+        const double* __restrict p33 = cell(ic - 2);
+        const double* __restrict p12 = cell(ic - s1 - s2);
+        const double* __restrict p13 = cell(ic - s1 - 1);
+        const double* __restrict p23 = cell(ic - s2 - 1);
+        double* __restrict out = data + static_cast<std::size_t>(ic) * RhoTile;
+        const std::size_t qo = static_cast<std::size_t>(op.dj) * RhoTile;
+        const double* __restrict sq = sq_table + qo;
+        const double* __restrict inv = inv_table + qo;
+        const double* __restrict sqinv = sqinv_table + qo;
+        // Copy metadata before the SIMD loop: otherwise the compiler must
+        // consider stores into the value table aliasing coefficients.
+        const double c10 = op.c[0][0];
+        const double c11 = op.c[0][1];
+        const double c12 = op.c[0][2];
+        const double c13 = op.c[0][3];
+        const double c14 = op.c[0][4];
+        const double c20 = op.c[1][0];
+        const double c21 = op.c[1][1];
+        const double c22 = op.c[1][2];
+        const double c23 = op.c[1][3];
+        const double c24 = op.c[1][4];
+        const double c30 = op.c[2][0];
+        const double c31 = op.c[2][1];
+        const double c32 = op.c[2][2];
+        const double c33 = op.c[2][3];
+        const double c34 = op.c[2][4];
+        const double g1 = std::abs(c13) + std::abs(c14);
+        const double g2 = std::abs(c23) + std::abs(c24);
+        const double g3 = std::abs(c33) + std::abs(c34);
 #pragma omp simd
-        for (int lane = 0; lane < npt; ++lane) {
-            const double tt1 = t1A * rho[lane] + t1B;
-            const double tt2 = t2C * sq[lane];
-            CR[lane] = -I1[lane] * tt1 + R2[lane] * tt2 + R3[lane] * t3 + R4[lane] * t4;
-            CI[lane] = R1[lane] * tt1 + I2[lane] * tt2 + I3[lane] * t3 + I4[lane] * t4;
+        for (int lane = 0; lane < (FullTile ? RhoTile : npt); ++lane) {
+            const double r = rho[lane];
+            double f12 = 0.0, f13 = 0.0, f23 = 0.0;
+            if constexpr (use1 || use2) f12 = p12[lane];
+            if constexpr (use1 || use3) f13 = p13[lane];
+            if constexpr (use2 || use3) f23 = p23[lane];
+            double v1 = 0.0, v2 = 0.0, v3 = 0.0;
+            double a1 = 0.0, a2 = 0.0, a3 = 0.0;
+            if constexpr (use1) {
+                const double a = c10 * r + c11;
+                const double b = c12 * sq[lane];
+                v1 = a * p1[lane] + b * f13 + c13 * p11[lane] + c14 * f12;
+                if constexpr (count > 1) {
+                    a1 = std::abs(a) + std::abs(b) + g1;
+                }
+            }
+            if constexpr (use2) {
+                const double a = c20 * r + c21;
+                const double b = c22 * sq[lane];
+                v2 = a * p2[lane] + b * f23 + c23 * f12 + c24 * p22[lane];
+                if constexpr (count > 1) {
+                    a2 = std::abs(a) + std::abs(b) + g2;
+                }
+            }
+            if constexpr (use3) {
+                const double ii = inv[lane];
+                const double a = (c30 * r + c31) * ii;
+                const double b = c32 * sqinv[lane];
+                v3 = a * p3[lane] + b * p33[lane] + (c33 * f13 + c34 * f23) * ii;
+                if constexpr (count > 1) {
+                    a3 = std::abs(a) + std::abs(b) + g3 * ii;
+                }
+            }
+            if constexpr (count == 1) {
+                out[lane] = v1 + v2 + v3;
+            } else if constexpr (ScaleWeights) {
+                out[lane] = fused_consensus_scaled<Mask>(v1, v2, v3, a1, a2, a3);
+            } else {
+                const double d1 = 1.0 + a1 * a1;
+                const double d2 = 1.0 + a2 * a2;
+                const double d3 = 1.0 + a3 * a3;
+                if constexpr (count == 3) {
+                    const double q1 = d2 * d3;
+                    const double q2 = d1 * d3;
+                    const double q3 = d1 * d2;
+                    const double norm = 1.0 / (q1 + q2 + q3);
+                    out[lane] = (q1 * norm) * v1 + (q2 * norm) * v2 + (q3 * norm) * v3;
+                } else if constexpr (!use3) {
+                    const double norm = 1.0 / (d1 + d2);
+                    out[lane] = (d2 * norm) * v1 + (d1 * norm) * v2;
+                } else if constexpr (!use2) {
+                    const double norm = 1.0 / (d1 + d3);
+                    out[lane] = (d3 * norm) * v1 + (d1 * norm) * v3;
+                } else {
+                    const double norm = 1.0 / (d2 + d3);
+                    out[lane] = (d3 * norm) * v2 + (d2 * norm) * v3;
+                }
+            }
         }
     }
 }
 
-template <int RhoTile>
-inline void execute_branch2_tile(
-                                 const BranchTapeZ& t, uint32_t begin, uint32_t end,
-                                 const double* __restrict rho, int npt,
-                                 ThreadWorkspaceTileZ<RhoTile>& ws, const double* __restrict RHO_sqNRJJ)
+// ----------------------------------------------------------------------------
+template <int RhoTile, unsigned Mask>
+inline void execute_fused_tile(
+    const std::vector<FusedOpZ>& ops, uint32_t begin, uint32_t end,
+    const double* __restrict rho, int npt,
+    ThreadWorkspaceTileZ<RhoTile>& ws,
+    const double* __restrict sq, const double* __restrict inv,
+    const double* __restrict sqinv, bool scale_weights = false)
 {
-    double* __restrict ZR = ws.z.data();
-    
-    const int stride1 = ws.stride1;
-    const int stride2 = ws.stride2;
-    
-    for (uint32_t i = begin; i < end; ++i) {
-        const BranchOpZ& op = t.ops[i];
-        
-        const uint32_t ic = op.ic;
-        const uint32_t i1 = ic - stride2;
-        const uint32_t i2 = ic - stride2 - 1;
-        const uint32_t i3 = ic - stride1 - stride2;
-        const uint32_t i4 = ic - 2 * stride2;
-        
-        const double* __restrict R1 = ZR + static_cast<std::size_t>(i1) * (RhoTile * 2);
-        const double* __restrict I1 = R1 + RhoTile;
-        
-        const double* __restrict R2 = ZR + static_cast<std::size_t>(i2) * (RhoTile * 2);
-        const double* __restrict I2 = R2 + RhoTile;
-        
-        const double* __restrict R3 = ZR + static_cast<std::size_t>(i3) * (RhoTile * 2);
-        const double* __restrict I3 = R3 + RhoTile;
-        
-        const double* __restrict R4 = ZR + static_cast<std::size_t>(i4) * (RhoTile * 2);
-        const double* __restrict I4 = R4 + RhoTile;
-        
-        double* __restrict CR = ZR + static_cast<std::size_t>(ic) * (RhoTile * 2);
-        double* __restrict CI = CR + RhoTile;
-        
-        const double* __restrict sq = RHO_sqNRJJ + static_cast<std::size_t>(op.dj) * RhoTile;
-        
-        const double t1A = op.t1A; const double t1B = op.t1B;
-        const double t2C = op.t2C; const double t3 = op.t3C; const double t4 = op.t4C;
-        
-#pragma omp simd
-        for (int lane = 0; lane < npt; ++lane) {
-            const double tt1 = t1A * rho[lane] + t1B;
-            const double tt2 = t2C * sq[lane];
-            CR[lane] = -I1[lane] * tt1 + R2[lane] * tt2 + R3[lane] * t3  + R4[lane] * t4;
-            CI[lane] = R1[lane] * tt1 + I2[lane] * tt2 + I3[lane] * t3  + I4[lane] * t4;
-        }
-    }
-}
-
-template <int RhoTile>
-inline void execute_branch3_tile(
-                                 const BranchTapeZ& t, uint32_t begin, uint32_t end,
-                                 const double* __restrict rho, int npt,
-                                 ThreadWorkspaceTileZ<RhoTile>& ws, const double* __restrict RHO_inv_sqNRJJ, const double* __restrict RHO_sqNRJ_inv)
-{
-    double* __restrict ZR = ws.z.data();
-    
-    const int stride1 = ws.stride1;
-    const int stride2 = ws.stride2;
-    
-    for (uint32_t i = begin; i < end; ++i) {
-        const BranchOpZ& op = t.ops[i];
-        
-        const uint32_t ic = op.ic;
-        const uint32_t i1 = ic - 1;
-        const uint32_t i2 = ic - 2;
-        const uint32_t i3 = ic - stride1 - 1;
-        const uint32_t i4 = ic - stride2 - 1;
-        
-        const double* __restrict R1 = ZR + static_cast<std::size_t>(i1) * (RhoTile * 2);
-        const double* __restrict I1 = R1 + RhoTile;
-        
-        const double* __restrict R2 = ZR + static_cast<std::size_t>(i2) * (RhoTile * 2);
-        const double* __restrict I2 = R2 + RhoTile;
-        
-        const double* __restrict R3 = ZR + static_cast<std::size_t>(i3) * (RhoTile * 2);
-        const double* __restrict I3 = R3 + RhoTile;
-        
-        const double* __restrict R4 = ZR + static_cast<std::size_t>(i4) * (RhoTile * 2);
-        const double* __restrict I4 = R4 + RhoTile;
-        
-        double* __restrict CR = ZR + static_cast<std::size_t>(ic) * (RhoTile * 2);
-        double* __restrict CI = CR + RhoTile;
-        
-        const double* __restrict inv = RHO_inv_sqNRJJ + static_cast<std::size_t>(op.dj) * RhoTile;
-        const double* __restrict sqinv = RHO_sqNRJ_inv + static_cast<std::size_t>(op.dj) * RhoTile;
-        
-        const double t1A = op.t1A; const double t1B = op.t1B;
-        const double t2C = op.t2C; const double t3C = op.t3C; const double t4C = op.t4C;
-        
-#pragma omp simd
-        for (int lane = 0; lane < npt; ++lane) {
-            const double ii = inv[lane];
-            const double tt1 = (t1A * rho[lane] + t1B) * ii;
-            const double tt2 = t2C * sqinv[lane];
-            const double tt3 = t3C * ii;
-            const double tt4 = t4C * ii;
-            
-            CR[lane] = -I1[lane] * tt1 + R2[lane] * tt2 + R3[lane] * tt3 + R4[lane] * tt4;
-            CI[lane] = R1[lane] * tt1 + I2[lane] * tt2 + I3[lane] * tt3 + I4[lane] * tt4;
-        }
+    if (scale_weights) {
+        execute_fused_tile_impl<RhoTile, Mask, false, true>(
+            ops, begin, end, rho, npt, ws, sq, inv, sqinv);
+    } else if (npt == RhoTile) {
+        execute_fused_tile_impl<RhoTile, Mask, true, false>(
+            ops, begin, end, rho, npt, ws, sq, inv, sqinv);
+    } else {
+        execute_fused_tile_impl<RhoTile, Mask, false, false>(
+            ops, begin, end, rho, npt, ws, sq, inv, sqinv);
     }
 }
 
@@ -1491,10 +1330,8 @@ inline void KappaFastZ_ExecuteTapeTile(
     int npt,
     int Dnu,
     int DmaxJ,
-    const std::vector<double>& LF,
     ThreadWorkspaceTileZ<RhoTile>& ws,
-    const KappaTapeZ& tape,
-    const KappaSeed3jCacheZ* seed_cache)
+    const KappaTapeZ& tape)
 {
     const int a = Dnu1;
     const int b = Dnu2;
@@ -1514,73 +1351,22 @@ inline void KappaFastZ_ExecuteTapeTile(
             Jx  >= iabs_int(J1x - J2x);
     };
 
-    int seedJ1;
-    int seedJ2;
-    int seedJ;
+    // The common complex phase cancels in the four-coefficient product.
+    // Initialize the positive minimal state, then propagate signed real F.
+    auto* seed = ws.cell_R(ws.get_idx(a, b, tape.seed.dJ0));
+    for (int lane = 0; lane < npt; ++lane)
+        seed[lane] = tape.seed(rho1, rho2, rho_vec[lane]);
 
-    if (iabs_int(a - b) <= c && c <= a + b) {
-        seedJ1 = a;
-        seedJ2 = b;
-        seedJ  = c;
-    } else if (a > b + c) {
-        seedJ1 = a;
-        seedJ2 = b;
-        seedJ  = a - b;
-    } else if (b > a + c) {
-        seedJ1 = a;
-        seedJ2 = b;
-        seedJ  = b - a;
-    } else {
-        return;
-    }
-
-    if (!validQ(seedJ1, seedJ2, seedJ)) {
-        return;
-    }
-
-    const int signCos =
-        (((Dnu1 + Dnu2 + Dnu) / 2) & 1)
-            ? -1
-            : 1;
-
-    const double seed_scale =
-        zsign_as_double(Dnu1, Dnu2, seedJ1, seedJ2) *
-        std::sqrt((seedJ1 + 1.0) * (seedJ2 + 1.0) * (seedJ + 1.0));
-
-    {
-        const int seed_idx = ws.get_idx(seedJ1, seedJ2, seedJ);
-
-        double* __restrict SR = ws.cell_R(seed_idx);
-        double* __restrict SI = ws.cell_I(seed_idx);
-
-        for (int lane = 0; lane < npt; ++lane) {
-            const double rho = rho_vec[lane];
-
-            const double hx =
-                0.5 * std::abs(B4_PI * (rho1 + rho2 + rho));
-
-            const double logDen =
-                (signCos == +1)
-                    ? (B4_LN2 + 2.0 * log_cosh(hx))
-                    : (B4_LN2 + 2.0 * log_sinh_pos(hx));
-
-            const C kMin =
-                kappaMin_seed_cached(
-                    rho1,
-                    Dnu1,
-                    rho2,
-                    Dnu2,
-                    rho,
-                    Dnu,
-                    seed_cache,
-                    LF,
-                    logDen
-                );
-
-            SR[lane] = kMin.real() * seed_scale;
-            SI[lane] = kMin.imag() * seed_scale;
-        }
-    }
+    // A physical cell skipped here would retain data from a different sector.
+    // Nonphysical cells have already been excluded by validQ or prev_idx.
+    const auto boundary_error = [&](const char* reason, int d1, int d2, int dj,
+                                    int lane, double value) {
+        std::ostringstream message;
+        message << "Booster " << reason << " at doubled spins (" << d1 << ", " << d2
+                << ", " << dj << "), doubled nu=" << c << ", rho=" << rho_vec[lane]
+                << ", divisor=" << value;
+        throw b4utils::NumericalFailure(message.str());
+    };
 
     // ------------------------------------------------------------------------
     // Dynamic boundary mapping, vectorized over rho lanes.
@@ -1600,8 +1386,8 @@ inline void KappaFastZ_ExecuteTapeTile(
             const int new_idx = ws.get_idx(a, n2, n3);
 
             const double denom = rup_val(b, rho2, n2);
-
-            if (std::abs(denom) <= 1e-300) continue;
+            if (!(std::abs(denom) > 1e-300))
+                boundary_error("triangle_b_denominator", a, n2, n3, 0, denom);
 
             const double geom =
                 std::sqrt(
@@ -1614,10 +1400,8 @@ inline void KappaFastZ_ExecuteTapeTile(
                 ) / denom;
 
             const double* __restrict OR = ws.cell_R(old_idx);
-            const double* __restrict OI = ws.cell_I(old_idx);
 
             double* __restrict NR = ws.cell_R(new_idx);
-            double* __restrict NI = ws.cell_I(new_idx);
 
 #pragma omp simd
             for (int lane = 0; lane < npt; ++lane) {
@@ -1625,7 +1409,7 @@ inline void KappaFastZ_ExecuteTapeTile(
                     rup_val(c, rho_vec[lane], o3) * geom;
 
                 NR[lane] = factor * OR[lane];
-                NI[lane] = factor * OI[lane];
+
             }
         }
     } else if (a > b + c && b < c) {
@@ -1654,25 +1438,18 @@ inline void KappaFastZ_ExecuteTapeTile(
                 );
 
             const double* __restrict NR0 = ws.cell_R(new_idx);
-            const double* __restrict NI0 = ws.cell_I(new_idx);
 
             double* __restrict OR0 = ws.cell_R(old_idx);
-            double* __restrict OI0 = ws.cell_I(old_idx);
 
-#pragma omp simd
             for (int lane = 0; lane < npt; ++lane) {
                 const double denom = rup_val(c, rho_vec[lane], n3);
 
-                double FX = 0.0;
-
-                if (std::abs(denom) > 1e-300) {
-                    FX = (rup_b / denom) * geom;
-                }
-
-                if (std::abs(FX) > 1e-14) {
-                    OR0[lane] = NR0[lane] / FX;
-                    OI0[lane] = NI0[lane] / FX;
-                }
+                if (!(std::abs(denom) > 1e-300))
+                    boundary_error("triangle_reverse_b_denominator", a, o2, o3, lane, denom);
+                const double FX = (rup_b / denom) * geom;
+                if (!(std::abs(FX) > 1e-14))
+                    boundary_error("triangle_reverse_b_factor", a, o2, o3, lane, FX);
+                OR0[lane] = NR0[lane] / FX;
             }
         }
     } else if (b > a + c && c <= a) {
@@ -1689,8 +1466,8 @@ inline void KappaFastZ_ExecuteTapeTile(
             const int new_idx = ws.get_idx(n1, b, n3);
 
             const double denom = rup_val(a, rho1, n1);
-
-            if (std::abs(denom) <= 1e-300) continue;
+            if (!(std::abs(denom) > 1e-300))
+                boundary_error("triangle_a_denominator", n1, b, n3, 0, denom);
 
             const double geom =
                 std::sqrt(
@@ -1703,10 +1480,8 @@ inline void KappaFastZ_ExecuteTapeTile(
                 ) / denom;
 
             const double* __restrict OR = ws.cell_R(old_idx);
-            const double* __restrict OI = ws.cell_I(old_idx);
 
             double* __restrict NR = ws.cell_R(new_idx);
-            double* __restrict NI = ws.cell_I(new_idx);
 
 #pragma omp simd
             for (int lane = 0; lane < npt; ++lane) {
@@ -1714,7 +1489,7 @@ inline void KappaFastZ_ExecuteTapeTile(
                     rup_val(c, rho_vec[lane], o3) * geom;
 
                 NR[lane] = factor * OR[lane];
-                NI[lane] = factor * OI[lane];
+
             }
         }
     } else if (b > a + c && a < c) {
@@ -1743,25 +1518,18 @@ inline void KappaFastZ_ExecuteTapeTile(
                 );
 
             const double* __restrict NR0 = ws.cell_R(new_idx);
-            const double* __restrict NI0 = ws.cell_I(new_idx);
 
             double* __restrict OR0 = ws.cell_R(old_idx);
-            double* __restrict OI0 = ws.cell_I(old_idx);
 
-#pragma omp simd
             for (int lane = 0; lane < npt; ++lane) {
                 const double denom = rup_val(c, rho_vec[lane], n3);
 
-                double FX = 0.0;
-
-                if (std::abs(denom) > 1e-300) {
-                    FX = (rup_a / denom) * geom;
-                }
-
-                if (std::abs(FX) > 1e-14) {
-                    OR0[lane] = NR0[lane] / FX;
-                    OI0[lane] = NI0[lane] / FX;
-                }
+                if (!(std::abs(denom) > 1e-300))
+                    boundary_error("triangle_reverse_a_denominator", o1, b, o3, lane, denom);
+                const double FX = (rup_a / denom) * geom;
+                if (!(std::abs(FX) > 1e-14))
+                    boundary_error("triangle_reverse_a_factor", o1, b, o3, lane, FX);
+                OR0[lane] = NR0[lane] / FX;
             }
         }
     }
@@ -1779,20 +1547,14 @@ inline void KappaFastZ_ExecuteTapeTile(
                     : -1;
 
             double* __restrict OR = ws.cell_R(out_idx);
-            double* __restrict OI = ws.cell_I(out_idx);
 
             const double* __restrict CR = ws.cell_R(cur_idx);
-            const double* __restrict CI = ws.cell_I(cur_idx);
 
             const double* __restrict PR =
                 (prev_idx >= 0)
                     ? ws.cell_R(prev_idx)
                     : nullptr;
 
-            const double* __restrict PI =
-                (prev_idx >= 0)
-                    ? ws.cell_I(prev_idx)
-                    : nullptr;
 
             const double L_pref =
                 -((K + 2.0) / std::sqrt((K + 1.0) * (K + 3.0))) *
@@ -1811,9 +1573,10 @@ inline void KappaFastZ_ExecuteTapeTile(
                       rup_val(a, rho1, K) *
                       rup_val(b, rho2, K);
 
+            if (!(std::abs(L_pref) > 1e-14))
+                boundary_error("zero_nu_diagonal", K + 2, K + 2, 0, 0, L_pref);
 #pragma omp simd
             for (int lane = 0; lane < npt; ++lane) {
-                if (std::abs(L_pref) <= 1e-14) continue;
 
                 const double rho = rho_vec[lane];
 
@@ -1821,8 +1584,8 @@ inline void KappaFastZ_ExecuteTapeTile(
                     2.0 * K * K +
                     4.0 * K +
                     4.0 -
-                    a * a -
-                    b * b +
+                    double(a) * a -
+                    double(b) * b +
                     4.0 * rho1 * rho1 +
                     4.0 * rho2 * rho2 -
                     4.0 * rho * rho -
@@ -1833,15 +1596,12 @@ inline void KappaFastZ_ExecuteTapeTile(
                     );
 
                 const double pR = (PR != nullptr) ? PR[lane] : 0.0;
-                const double pI = (PI != nullptr) ? PI[lane] : 0.0;
+
 
                 OR[lane] =
-                    (center * CR[lane] - prev_coeff * pR) /
+                    (-center * CR[lane] - prev_coeff * pR) /
                     L_pref;
 
-                OI[lane] =
-                    (center * CI[lane] - prev_coeff * pI) /
-                    L_pref;
             }
         }
     }
@@ -1859,22 +1619,15 @@ inline void KappaFastZ_ExecuteTapeTile(
                     : -1;
 
             double* __restrict OR = ws.cell_R(out_idx);
-            double* __restrict OI = ws.cell_I(out_idx);
 
             const double* __restrict CR = ws.cell_R(cur_idx);
-            const double* __restrict CI = ws.cell_I(cur_idx);
 
             const double* __restrict PR =
                 (prev_idx >= 0)
                     ? ws.cell_R(prev_idx)
                     : nullptr;
 
-            const double* __restrict PI =
-                (prev_idx >= 0)
-                    ? ws.cell_I(prev_idx)
-                    : nullptr;
 
-#pragma omp simd
             for (int lane = 0; lane < npt; ++lane) {
                 const double rho = rho_vec[lane];
 
@@ -1882,16 +1635,16 @@ inline void KappaFastZ_ExecuteTapeTile(
                     -((K + 2.0) / (K + 1.0)) *
                     rup_val(b, rho2, K + 2) *
                     rup_val(c, rho, K + 2);
-
-                if (std::abs(L) <= 1e-14) continue;
+                if (!(std::abs(L) > 1e-14))
+                    boundary_error("external_zero_b_diagonal", 0, K + 2, K + 2, lane, L);
 
                 const double center =
                     -(
                         2.0 * K * K +
                         4.0 * K +
                         4.0 -
-                        c * c -
-                        b * b -
+                        double(c) * c -
+                        double(b) * b -
                         4.0 * rho1 * rho1 +
                         4.0 * rho2 * rho2 +
                         4.0 * rho * rho -
@@ -1910,15 +1663,12 @@ inline void KappaFastZ_ExecuteTapeTile(
                           rup_val(c, rho, K);
 
                 const double pR = (PR != nullptr) ? PR[lane] : 0.0;
-                const double pI = (PI != nullptr) ? PI[lane] : 0.0;
+
 
                 OR[lane] =
-                    (center * CR[lane] - prev_coeff * pR) /
+                    (-center * CR[lane] - prev_coeff * pR) /
                     L;
 
-                OI[lane] =
-                    (center * CI[lane] - prev_coeff * pI) /
-                    L;
             }
         }
     }
@@ -1936,22 +1686,15 @@ inline void KappaFastZ_ExecuteTapeTile(
                     : -1;
 
             double* __restrict OR = ws.cell_R(out_idx);
-            double* __restrict OI = ws.cell_I(out_idx);
 
             const double* __restrict CR = ws.cell_R(cur_idx);
-            const double* __restrict CI = ws.cell_I(cur_idx);
 
             const double* __restrict PR =
                 (prev_idx >= 0)
                     ? ws.cell_R(prev_idx)
                     : nullptr;
 
-            const double* __restrict PI =
-                (prev_idx >= 0)
-                    ? ws.cell_I(prev_idx)
-                    : nullptr;
 
-#pragma omp simd
             for (int lane = 0; lane < npt; ++lane) {
                 const double rho = rho_vec[lane];
 
@@ -1959,16 +1702,16 @@ inline void KappaFastZ_ExecuteTapeTile(
                     -((K + 2.0) / (K + 1.0)) *
                     rup_val(a, rho1, K + 2) *
                     rup_val(c, rho, K + 2);
-
-                if (std::abs(L) <= 1e-14) continue;
+                if (!(std::abs(L) > 1e-14))
+                    boundary_error("external_zero_a_diagonal", K + 2, 0, K + 2, lane, L);
 
                 const double center =
                     -(
                         2.0 * K * K +
                         4.0 * K +
                         4.0 -
-                        c * c -
-                        a * a +
+                        double(c) * c -
+                        double(a) * a +
                         4.0 * rho1 * rho1 -
                         4.0 * rho2 * rho2 +
                         4.0 * rho * rho -
@@ -1987,15 +1730,12 @@ inline void KappaFastZ_ExecuteTapeTile(
                           rup_val(c, rho, K);
 
                 const double pR = (PR != nullptr) ? PR[lane] : 0.0;
-                const double pI = (PI != nullptr) ? PI[lane] : 0.0;
+
 
                 OR[lane] =
-                    (center * CR[lane] - prev_coeff * pR) /
+                    (-center * CR[lane] - prev_coeff * pR) /
                     L;
 
-                OI[lane] =
-                    (center * CI[lane] - prev_coeff * pI) /
-                    L;
             }
         }
     }
@@ -2013,92 +1753,58 @@ inline void KappaFastZ_ExecuteTapeTile(
     double* __restrict RHO_sqNRJ_inv =
         ws.rho_sq_nrj_inv.aligned_data();
 
-    for (int DJ = 0; DJ <= maxDJ; ++DJ) {
-        double* __restrict A =
-            RHO_sqNRJJ + static_cast<std::size_t>(DJ) * RhoTile;
-
-        double* __restrict B =
-            RHO_inv_sqNRJJ + static_cast<std::size_t>(DJ) * RhoTile;
-
-        double* __restrict Cc =
-            RHO_sqNRJ_inv + static_cast<std::size_t>(DJ) * RhoTile;
-
+    // Every operation has DJ >= Dnu and the same doubled-spin parity.
+    // The sole zero row is DJ=Dnu. Reuse Q(J-1) from the preceding row,
+    // avoiding a second square root and unused opposite-parity rows.
+    {
+        const std::size_t qo = static_cast<std::size_t>(c) * RhoTile;
 #pragma omp simd
         for (int lane = 0; lane < npt; ++lane) {
-            A[lane]  = 0.0;
-            B[lane]  = 0.0;
-            Cc[lane] = 0.0;
+            RHO_sqNRJJ[qo + lane] = 0.0;
+            RHO_inv_sqNRJJ[qo + lane] = 0.0;
+            RHO_sqNRJ_inv[qo + lane] = 0.0;
         }
     }
-
-    for (int DJ = c + 1; DJ <= maxDJ; ++DJ) {
-        const double J  = 0.5 * DJ;
-        const double jj = J - 1.0;
-
-        double* __restrict A =
-            RHO_sqNRJJ + static_cast<std::size_t>(DJ) * RhoTile;
-
-        double* __restrict B =
-            RHO_inv_sqNRJJ + static_cast<std::size_t>(DJ) * RhoTile;
-
-        double* __restrict Cc =
-            RHO_sqNRJ_inv + static_cast<std::size_t>(DJ) * RhoTile;
-
+    for (int DJ = c + 2; DJ <= maxDJ; DJ += 2) {
+        const double J = 0.5 * DJ;
+        const double factor = J * J - nu * nu;
+        const std::size_t qo = static_cast<std::size_t>(DJ) * RhoTile;
+        const double* __restrict previous = RHO_sqNRJJ + qo - 2 * RhoTile;
+        double* __restrict A = RHO_sqNRJJ + qo;
+        double* __restrict B = RHO_inv_sqNRJJ + qo;
+        double* __restrict Cc = RHO_sqNRJ_inv + qo;
 #pragma omp simd
         for (int lane = 0; lane < npt; ++lane) {
             const double rho = rho_vec[lane];
-
-            const double sqNRJJ =
-                std::sqrt((J * J - nu * nu) * (J * J + rho * rho));
-
-            const double sqNRJ =
-                (jj >= nu)
-                    ? std::sqrt((jj * jj - nu * nu) * (jj * jj + rho * rho))
-                    : 0.0;
-
-            const double inv =
-                (sqNRJJ > 0.0)
-                    ? 1.0 / sqNRJJ
-                    : 0.0;
-
-            A[lane]  = sqNRJJ;
-            B[lane]  = inv;
-            Cc[lane] = sqNRJ * inv;
+            const double q = std::sqrt(factor * (J * J + rho * rho));
+            const double inv = 1.0 / q;
+            A[lane] = q;
+            B[lane] = inv;
+            Cc[lane] = previous[lane] * inv;
         }
     }
 
+    // J <= 32767.5 follows from the tape index type, Q <= J*(J+|rho|),
+    // and both 1/Q and Q(J-1)/Q(J) are <= 1 on an admissible coupled step.
+    // With these conservative bounds each gain is below 1e66 and every
+    // pairwise denominator product below 1e264. Screen once per tile, keeping
+    // the common SIMD loop entirely branchless. Normalize weights before
+    // multiplying predictions to avoid needless large numerator products.
+    bool scale_weights = !(tape.max_coefficient <= 1.0e30);
+    for (int lane = 0; lane < npt; ++lane) {
+        scale_weights |= !(std::abs(rho_vec[lane]) <= 1.0e30);
+    }
+
     for (const TapeChunkZ& ch : tape.chunks) {
-        if (ch.kind == KappaTapeZ::CH_B1) {
-            execute_branch1_tile(
-                tape.branch1,
-                ch.begin,
-                ch.end,
-                rho_vec,
-                npt,
-                ws,
-                RHO_sqNRJJ
-            );
-        } else if (ch.kind == KappaTapeZ::CH_B2) {
-            execute_branch2_tile(
-                tape.branch2,
-                ch.begin,
-                ch.end,
-                rho_vec,
-                npt,
-                ws,
-                RHO_sqNRJJ
-            );
-        } else {
-            execute_branch3_tile(
-                tape.branch3,
-                ch.begin,
-                ch.end,
-                rho_vec,
-                npt,
-                ws,
-                RHO_inv_sqNRJJ,
-                RHO_sqNRJ_inv
-            );
+        switch (ch.kind) {
+#define B4_FUSED_CASE(MASK) \
+        case MASK: execute_fused_tile<RhoTile, MASK>(tape.ops[MASK], \
+            ch.begin, ch.end, rho_vec, npt, ws, RHO_sqNRJJ, \
+            RHO_inv_sqNRJJ, RHO_sqNRJ_inv, scale_weights); break
+        B4_FUSED_CASE(1); B4_FUSED_CASE(2); B4_FUSED_CASE(3);
+        B4_FUSED_CASE(4); B4_FUSED_CASE(5); B4_FUSED_CASE(6);
+        B4_FUSED_CASE(7);
+#undef B4_FUSED_CASE
         }
     }
 
@@ -2108,10 +1814,19 @@ inline void KappaFastZ_ExecuteTapeTile(
 // HARVESTER TASKS
 // ----------------------------------------------------------------------------
 
+// The common seed phases cancel between boundary and virtual coefficients.
+// Real rephasing contributes (-1)^((b-a)/2), exactly cancelling the former
+// (-1)^((a-b)/2) prefactor. Combining the remaining Z-to-k normalization
+// and dimension factors leaves pi^2/32*sqrt((a+1)*(b+1)), and only the
+// external lift parity remains in each half-task factor.
+template <int RhoTile>
+struct RhoRealTileZ {
+    alignas(64) double F[RhoTile];
+};
+
 struct HalfTaskZ {
     uint32_t dp_idx;
     int flat_offset;
-    int dsum;
     double fact;
 };
 
@@ -2142,16 +1857,76 @@ struct JobHybridZ {
     int dk_slot   = 0;
     int Dk12      = 0;
 
-    // Rho quadrature nodes for this k12/job.
-    double rhos[V_LEN];
+    std::vector<double> rhos;
+    std::vector<double> quad_weights;
 
-    // Full quadrature weights, ideally already including:
-    //   quadrature weight,
-    //   rho mapping Jacobian,
-    //   measure rho^2 + k^2,
-    //   and the 1/2 factor for k12 == 0.
-    double quad_weights[V_LEN];
+    // Stable pointers into the already finalized group task vectors.
+    std::vector<const struct ABTaskZ_Rank4*> harvest;
+    std::size_t work = 0;
 };
+
+namespace b4block {
+
+// At nu=0 the full pair integrand is even. Sort indices, never the rule
+// itself: a failed symmetry check must leave both vectors unchanged.
+inline std::size_t fold_zero(JobHybridZ& job) {
+    if (job.Dk12 != 0) return 0;
+    const auto& x = job.rhos;
+    const auto& w = job.quad_weights;
+    const auto n = x.size();
+    if (n != w.size()) throw std::invalid_argument("inconsistent booster quadrature arrays");
+    std::vector<std::size_t> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    std::sort(order.begin(), order.end(), [&](auto i, auto j){ return x[i] < x[j]; });
+    const double tol = 2048 * std::numeric_limits<double>::epsilon();
+    if ((n & 1) && std::abs(x[order[n/2]]) > tol) return 0;
+    for (std::size_t k = 0; k < n/2; ++k) {
+        const double lo = x[order[k]], hi = x[order[n-1-k]];
+        if (lo > 0 || hi < 0 || std::abs(lo + hi) > tol * std::max({1.0, -lo, hi})) return 0;
+    }
+    std::vector<double> nodes, weights;
+    nodes.reserve((n+1)/2);
+    weights.reserve((n+1)/2);
+    if ((n & 1) && x[order[n/2]] != 0.0) {
+        // Never turn an approximate central zero into an exact zero.
+        nodes.push_back(x[order[n/2]]);
+        weights.push_back(w[order[n/2]]);
+    }
+    for (std::size_t k = n/2; k > 0; --k) {
+        const auto lo = order[k-1], hi = order[n-k];
+        nodes.push_back(std::midpoint(-x[lo], x[hi]));
+        weights.push_back(w[lo] + w[hi]);
+        if (!std::isfinite(weights.back()))
+            throw b4utils::NumericalFailure("nonfinite folded booster weight");
+    }
+    job.rhos.swap(nodes);
+    job.quad_weights.swap(weights);
+    return n - job.rhos.size();
+}
+
+inline void fill_quadrature(JobHybridZ& job, b4gauss::Parameters parameters) {
+    parameters.dnu = job.Dk12;
+    const auto rule = b4gauss::cached(parameters);
+    job.rhos = rule->rho;
+    job.quad_weights.resize(job.rhos.size());
+    const double nu = 0.5 * parameters.dnu;
+    const double symmetry = parameters.dnu == 0 ? 0.5 : 1.0;
+    for (std::size_t q = 0; q < job.rhos.size(); ++q) {
+        const double rho = job.rhos[q];
+        job.quad_weights[q] = rule->jac[q] * (rho * rho + nu * nu) * symmetry;
+        if (!std::isfinite(job.quad_weights[q]))
+            throw b4utils::NumericalFailure("nonfinite booster quadrature weight");
+    }
+    fold_zero(job);
+}
+
+inline void check_output(std::span<const double> values) {
+    for (double x : values)
+        if (!std::isfinite(x))
+            throw b4utils::NumericalFailure("nonfinite harvested booster");
+}
+
+} // namespace b4block
 
 struct GroupHarvestIndexZ {
     // Minimal-channel indices for each unique a.
@@ -2161,16 +1936,14 @@ struct GroupHarvestIndexZ {
 
 template <int RhoTile>
 struct EvalBuffersHybridZ {
-    std::vector<double> min_R;
-    std::vector<double> min_I;
+    std::vector<double> min_F;
 
     void resize(int n_a) {
         const std::size_t need =
             static_cast<std::size_t>(n_a) * RhoTile;
 
-        if (min_R.size() < need) {
-            min_R.resize(need);
-            min_I.resize(need);
+        if (min_F.size() < need) {
+            min_F.resize(need);
         }
     }
 };
@@ -2208,20 +1981,15 @@ void harvest_b4_impl(
     const std::size_t a_size = a_vals.size();
     const std::size_t b_size = b_vals.size();
     
-    const std::size_t out_size =
-    (Rank == 5)
-    ? Dim_ls[0] *
-    Dim_ls[1] *
-    Dim_ls[2] *
-    a_size *
-    b_size
-    : Dim_ls[0] *
-    Dim_ls[1] *
-    Dim_ls[2] *
-    b_size;
-    
-    if (out_size == 0) return;
-    
+    if (Rank == 4 && a_size != 1)
+        throw std::invalid_argument("rank-four booster requires a single physical intertwiner");
+    const auto out_size = b4block::output_size({Dj1,Dj2,Dj3,Dj4}, Dim_ls, ell0,
+                                               a_vals, b_vals, out_tensor.size());
+    if (!out_size) return;
+    b4block::ParallelFailure failure;
+    const auto max_di = *std::max_element(a_vals.begin(), a_vals.end());
+    const auto max_dk = *std::max_element(b_vals.begin(), b_vals.end());
+
     const double rho1 = simplicity_constraint(gamma, Dj1, prescription);
     const double rho2 = simplicity_constraint(gamma, Dj2, prescription);
     const double rho3 = simplicity_constraint(gamma, Dj3, prescription);
@@ -2242,10 +2010,6 @@ void harvest_b4_impl(
                    : (FixedIdx == 3) ? 0 : 2 * static_cast<int>(ell0[2]);
     const int off4 = (FixedIdx == 4) ? 0 : 2 * static_cast<int>(ell0[2]);
 
-    const int dsum01 = static_cast<int>(ell0[0]);
-    const int dsum12 = static_cast<int>(ell0[1] + ell0[2]);
-    const int dsum01_pair = static_cast<int>(ell0[0] + ell0[1]);
-    const int dsum2 = static_cast<int>(ell0[2]);
 
     // Optional harvest reduction using the 1<->2 booster symmetry.
     // For FixedIdx=3/4 the first two booster legs are both tensor axes
@@ -2285,22 +2049,25 @@ void harvest_b4_impl(
     }
 
     
-    const int DmaxJ12_global = Dl1_max + Dl2_max;
-    const int DmaxJ34_global = Dl3_max + Dl4_max;
-    
+    // No ordinary predecessor has a larger J. The physical i may be
+    // larger than all requested k, and both physical products are needed.
+    const int cap = std::max(max_di, max_dk);
+    const int DmaxJ12_global = std::min(cap, Dl1_max + Dl2_max);
+    const int DmaxJ34_global = std::min(cap, Dl3_max + Dl4_max);
+
+    // Identical *ordered* pairs on exactly the same rectangular domain
+    // have the same physical seed, tape, strides and table at every node.
+    const bool same_pair = Dj1 == Dj3 && Dj2 == Dj4 &&
+                           Dl1_max == Dl3_max && Dl2_max == Dl4_max;
     PureGeomCacheZ geom12;
     geom12.init(Dl1_max, Dl2_max, DmaxJ12_global, Dj1, Dj2);
-    
-    PureGeomCacheZ geom34;
-    geom34.init(Dl3_max, Dl4_max, DmaxJ34_global, Dj3, Dj4);
 
-    KappaSeed3jCacheZ seed_cache12;
-    seed_cache12.init(Dj1, Dj2, DmaxJ12_global);
-    
-    KappaSeed3jCacheZ seed_cache34;
-    seed_cache34.init(Dj3, Dj4, DmaxJ34_global);
-    
-    
+    PureGeomCacheZ geom34;
+    if (!same_pair) geom34.init(Dl3_max, Dl4_max, DmaxJ34_global, Dj3, Dj4);
+
+    const double external12 = b4seed::external_logabs(Dj1, Dj2, rho1, rho2);
+    const double external34 = same_pair ? external12 : b4seed::external_logabs(Dj3, Dj4, rho3, rho4);
+
     const int ws12_DJ1_min = Dj1;
     const int ws12_DJ2_min = Dj2;
     const int ws12_DJ_min  = DmaxJ12_global & 1;
@@ -2308,7 +2075,7 @@ void harvest_b4_impl(
     const int ws12_dim3 = (DmaxJ12_global - ws12_DJ_min) / 2 + 1;
     const int ws12_stride2 = ws12_dim3 + 2;
     const int ws12_stride1 = (ws12_dim2 + 2) * ws12_stride2;
-    
+
     const int ws34_DJ1_min = Dj3;
     const int ws34_DJ2_min = Dj4;
     const int ws34_DJ_min  = DmaxJ34_global & 1;
@@ -2316,10 +2083,10 @@ void harvest_b4_impl(
     const int ws34_dim3 = (DmaxJ34_global - ws34_DJ_min) / 2 + 1;
     const int ws34_stride2 = ws34_dim3 + 2;
     const int ws34_stride1 = (ws34_dim2 + 2) * ws34_stride2;
-    
+
     std::vector<KGroupZ> groups;
     groups.reserve(static_cast<std::size_t>(std::min(a_vals.empty() ? 0 : a_vals.back(), b_vals.empty() ? 0 : b_vals.back()) / 2 + 2));
-    
+
     auto get_group_index = [&](int k12_max) -> int {
         for (int i = 0; i < static_cast<int>(groups.size()); ++i) {
             if (groups[i].k12_max == k12_max) return i;
@@ -2327,42 +2094,36 @@ void harvest_b4_impl(
         groups.push_back(KGroupZ{k12_max, {}, {}, {}, {}});
         return static_cast<int>(groups.size()) - 1;
     };
-    
+
     for (std::size_t a_idx = 0; a_idx < a_size; ++a_idx) {
         for (std::size_t b_idx = 0; b_idx < b_size; ++b_idx) {
             const int a = a_vals[a_idx];
             const int b = b_vals[b_idx];
-            
+
             KGroupZ& g = groups[get_group_index(std::min(a, b))];
-            
+
             ABTaskZ ab;
             ab.a = a;
             ab.b = b;
             ab.a_pos = find_or_push_int(g.unique_a, a);
             ab.b_pos = find_or_push_int(g.unique_b, b);
             ab.flat_out_base = flat_tensor_index<Rank>(Dim_ls, a_size, 0, 0, 0, a_idx, b_idx);
-            
-            ab.base_pref =
-            (((a - b) / 2) & 1 ? -1.0 : 1.0) *
-            B4_PI * B4_PI / 32.0 *
-            (a + 1.0) * (b + 1.0) *
-            std::sqrt((a + 1.0) * (b + 1.0)) *
-            std::sqrt((Dj1 + 1.0) * (Dj2 + 1.0) * (Dj3 + 1.0) * (Dj4 + 1.0)) *
-            z_to_k_factor(Dj1, Dj2, a, Dj1, Dj2) *
-            z_to_k_factor(Dj3, Dj4, a, Dj3, Dj4);
-            
+
+            ab.base_pref = B4_PI * B4_PI / 32.0 *
+                std::sqrt((a + 1.0) * (b + 1.0));
+
             if constexpr (FixedIdx == 1 || FixedIdx == 2) {
                 for (int d1 = 0; d1 < static_cast<int>(Dim_ls[0]); ++d1) {
                     int Dl1 = (FixedIdx == 1) ? Dj1 : Dj1 + off1 + 2 * d1;
                     int Dl2 = (FixedIdx == 1) ? Dj2 + off2 + 2 * d1 : Dj2;
                     if (b < iabs_int(Dl1 - Dl2) || b > Dl1 + Dl2) continue;
                     if (Dj1 == Dj2 && Dl1 == Dl2 && (((b - a) / 2) & 1)) continue;
-                    
+
                     HalfTaskZ t;
                     t.dp_idx = ws_flat_idx_precomputed(Dl1, Dl2, b, ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min, ws12_stride1, ws12_stride2);
                     t.flat_offset = d1;
-                    t.dsum = dsum01 + d1;
-                    t.fact = std::sqrt((Dl1 + 1.0) * (Dl2 + 1.0)) * z_to_k_factor(Dl1, Dl2, b, Dj1, Dj2);
+
+                    t.fact = (((Dl1 - Dj1 + Dl2 - Dj2) / 2) & 1) ? -1.0 : 1.0;
                     ab.t12.push_back(t);
                 }
                 for (int d2 = 0; d2 < static_cast<int>(Dim_ls[1]); ++d2) {
@@ -2371,12 +2132,12 @@ void harvest_b4_impl(
                         int Dl4 = Dj4 + off4 + 2 * d3;
                         if (b < iabs_int(Dl3 - Dl4) || b > Dl3 + Dl4) continue;
                         if (Dj3 == Dj4 && Dl3 == Dl4 && (((b - a) / 2) & 1)) continue;
-                        
+
                         HalfTaskZ t;
                         t.dp_idx = ws_flat_idx_precomputed(Dl3, Dl4, b, ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min, ws34_stride1, ws34_stride2);
                         t.flat_offset = Dim_ls[0] * d2 + Dim_ls[0] * Dim_ls[1] * d3;
-                        t.dsum = dsum12 + d2 + d3;
-                        t.fact = std::sqrt((Dl3 + 1.0) * (Dl4 + 1.0)) * z_to_k_factor(Dl3, Dl4, b, Dj3, Dj4);
+
+                        t.fact = (((Dl3 - Dj3 + Dl4 - Dj4) / 2) & 1) ? -1.0 : 1.0;
                         ab.t34.push_back(t);
                     }
                 }
@@ -2389,12 +2150,12 @@ void harvest_b4_impl(
                         int Dl2 = Dj2 + off2 + 2 * d2;
                         if (b < iabs_int(Dl1 - Dl2) || b > Dl1 + Dl2) continue;
                         if (Dj1 == Dj2 && Dl1 == Dl2 && (((b - a) / 2) & 1)) continue;
-                        
+
                         HalfTaskZ t;
                         t.dp_idx = ws_flat_idx_precomputed(Dl1, Dl2, b, ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min, ws12_stride1, ws12_stride2);
                         t.flat_offset = d1 + Dim_ls[0] * d2;
-                        t.dsum = dsum01_pair + d1 + d2;
-                        t.fact = std::sqrt((Dl1 + 1.0) * (Dl2 + 1.0)) * z_to_k_factor(Dl1, Dl2, b, Dj1, Dj2);
+
+                        t.fact = (((Dl1 - Dj1 + Dl2 - Dj2) / 2) & 1) ? -1.0 : 1.0;
                         ab.t12.push_back(t);
                     }
                 }
@@ -2403,25 +2164,25 @@ void harvest_b4_impl(
                     int Dl4 = (FixedIdx == 3) ? Dj4 + off4 + 2 * d3 : Dj4;
                     if (b < iabs_int(Dl3 - Dl4) || b > Dl3 + Dl4) continue;
                     if (Dj3 == Dj4 && Dl3 == Dl4 && (((b - a) / 2) & 1)) continue;
-                    
+
                     HalfTaskZ t;
                     t.dp_idx = ws_flat_idx_precomputed(Dl3, Dl4, b, ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min, ws34_stride1, ws34_stride2);
                     t.flat_offset = Dim_ls[0] * Dim_ls[1] * d3;
-                    t.dsum = dsum2 + d3;
-                    t.fact = std::sqrt((Dl3 + 1.0) * (Dl4 + 1.0)) * z_to_k_factor(Dl3, Dl4, b, Dj3, Dj4);
+
+                    t.fact = (((Dl3 - Dj3 + Dl4 - Dj4) / 2) & 1) ? -1.0 : 1.0;
                     ab.t34.push_back(t);
                 }
             }
-            
+
             if (!ab.t12.empty() && !ab.t34.empty()) {
                 g.ab_tasks.push_back(std::move(ab));
             }
         }
     }
-    
+
     const bool symmetric_pair = (Dj1 == Dj2 || Dj3 == Dj4);
     int max_Dk12 = 0;
-    
+
     for (KGroupZ& g : groups) {
         max_Dk12 = std::max(max_Dk12, g.k12_max);
         const int start_Dk = g.k12_max & 1;
@@ -2435,45 +2196,57 @@ void harvest_b4_impl(
             }
         }
     }
-    
+
+    // Compile precisely the sectors referenced by the existing selection rules.
+    // This retains every physical nu sector, while skipping unused parity slots.
+    std::vector<bool> active_Dk(max_Dk12 + 1, false);
+    for (const KGroupZ& g : groups) {
+        const int start_Dk = g.k12_max & 1;
+        for (int slot = 0; slot < static_cast<int>(g.ab_indices_for_dk_slot.size()); ++slot) {
+            if (!g.ab_indices_for_dk_slot[slot].empty()) {
+                active_Dk[start_Dk + 2 * slot] = true;
+            }
+        }
+    }
     std::vector<KappaTapeZ> tapes12(max_Dk12 + 1);
     std::vector<KappaTapeZ> tapes34(max_Dk12 + 1);
 #pragma omp parallel for schedule(dynamic, 1)
     for (int Dk = 0; Dk <= max_Dk12; ++Dk) {
-        tapes12[Dk].compile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, Dk, DmaxJ12_global, geom12);
-        tapes34[Dk].compile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, Dk, DmaxJ34_global, geom34);
+        if (!active_Dk[Dk] || failure.failed.load()) continue;
+        try {
+            tapes12[Dk].compile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, Dk, DmaxJ12_global, geom12, external12, LF);
+            if (!same_pair) tapes34[Dk].compile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, Dk, DmaxJ34_global, geom34, external34, LF);
+        } catch (...) { failure.capture(); }
     }
-    
+    failure.check();
+
+    b4gauss::Parameters gaussian_parameters;
+    gaussian_parameters.dj = {{Dj1, Dj2, Dj3, Dj4}};
+    gaussian_parameters.gamma = gamma;
+    gaussian_parameters.shifted = prescription == sl2cfoamxx::SimplicityConstraint::gamma_j_p1;
+    gaussian_parameters.total_lift = (Dl1_max + Dl2_max + Dl3_max + Dl4_max - Dj1 - Dj2 - Dj3 - Dj4) / 2;
+    gaussian_parameters.dk = max_dk;
+    gaussian_parameters.di = max_di;
     std::vector<JobHybridZ> jobs;
-    const auto& rule = get_split_gl64_rule();
-    const double Jtot = 0.5 * (Dj1 + Dj2 + Dj3 + Dj4);
-    
+
     for (int gidx = 0; gidx < static_cast<int>(groups.size()); ++gidx) {
         KGroupZ& g = groups[gidx];
-        const double W = std::sqrt((gamma > 1.0) ? (Jtot + 4.0) * gamma : (Jtot + 4.0));
         for (int slot = 0; slot < static_cast<int>(g.ab_indices_for_dk_slot.size()); ++slot) {
             if (g.ab_indices_for_dk_slot[slot].empty()) continue;
             JobHybridZ job{};
             job.group_idx = gidx;
             job.dk_slot = slot;
             job.Dk12 = (g.k12_max & 1) + 2 * slot;
-            const double k = 0.5 * job.Dk12;
-            const double k_symmetry_factor = (job.Dk12 == 0) ? 0.5 : 1.0;
-            for (int pt = 0; pt < V_LEN; ++pt) {
-                const double xi = rule.x[pt];
-                const double inv_comp = 1.0 / (1.0 - xi * xi);
-                const double inv_sqrt = std::sqrt(inv_comp);
-                job.rhos[pt] = simplicity_constraint(
-                    gamma, g.k12_max, prescription) + W * xi * inv_sqrt;
-                const double measure = job.rhos[pt] * job.rhos[pt] + k * k;
-                job.quad_weights[pt] = rule.w[pt] * W * inv_comp * inv_sqrt * measure * k_symmetry_factor;
-            }
-            jobs.push_back(job);
+            b4block::fill_quadrature(job, gaussian_parameters);
+            jobs.push_back(std::move(job));
         }
     }
-    
-    if (jobs.empty()) return;
-    
+
+    if (jobs.empty()) {
+        std::fill_n(out_tensor.data(), out_size, 0.0);
+        return;
+    }
+
     std::vector<GroupHarvestIndexZ> group_indices(groups.size());
     for (std::size_t gidx = 0; gidx < groups.size(); ++gidx) {
         const KGroupZ& g = groups[gidx];
@@ -2486,12 +2259,12 @@ void harvest_b4_impl(
             gi.min34_idx[ia] = ws_flat_idx_precomputed(Dj3, Dj4, a, ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min, ws34_stride1, ws34_stride2);
         }
     }
-    
+
     std::vector<std::vector<int>> jobs_by_group(groups.size());
     for (int j_idx = 0; j_idx < static_cast<int>(jobs.size()); ++j_idx) {
         jobs_by_group[jobs[j_idx].group_idx].push_back(j_idx);
     }
-    
+
     std::vector<std::vector<OutputZeroBlockZ>> zero_blocks_by_group(groups.size());
     auto find_group_index_for_kmax = [&](int k12_max) -> int {
         for (int gidx = 0; gidx < static_cast<int>(groups.size()); ++gidx) {
@@ -2499,9 +2272,9 @@ void harvest_b4_impl(
         }
         return -1;
     };
-    
+
     const std::size_t d_block = Dim_ls[0] * Dim_ls[1] * Dim_ls[2];
-    
+
     if constexpr (Rank == 5) {
         for (std::size_t a_idx = 0; a_idx < a_size; ++a_idx) {
             for (std::size_t b_idx = 0; b_idx < b_size; ++b_idx) {
@@ -2520,42 +2293,13 @@ void harvest_b4_impl(
             zero_blocks_by_group[gidx].push_back({block_begin, block_begin + d_block});
         }
     }
-    
+
     double* __restrict dst = out_tensor.data();
     std::size_t total_group_work = 0;
     std::vector<std::size_t> group_work(groups.size(), 0);
 
-#if B4_ENABLE_WORK_DIAGNOSTICS
-    std::size_t total_ab_tasks = 0;
-    std::size_t total_unique_a_refs = 0;
-    std::size_t total_unique_b_refs = 0;
-    std::size_t total_t12_entries = 0;
-    std::size_t total_t34_entries = 0;
-    std::size_t total_t12_t34_pairs_once = 0;
-    std::size_t max_ab_t12 = 0;
-    std::size_t max_ab_t34 = 0;
-    std::size_t nonempty_groups = 0;
-    std::size_t max_group_ab_tasks = 0;
-#endif
-
     for (int gidx = 0; gidx < static_cast<int>(groups.size()); ++gidx) {
         const KGroupZ& g = groups[gidx];
-
-#if B4_ENABLE_WORK_DIAGNOSTICS
-        total_ab_tasks += g.ab_tasks.size();
-        total_unique_a_refs += g.unique_a.size();
-        total_unique_b_refs += g.unique_b.size();
-        if (!g.ab_tasks.empty()) ++nonempty_groups;
-        max_group_ab_tasks = std::max(max_group_ab_tasks, g.ab_tasks.size());
-
-        for (const ABTaskZ& ab : g.ab_tasks) {
-            total_t12_entries += ab.t12.size();
-            total_t34_entries += ab.t34.size();
-            total_t12_t34_pairs_once += ab.t12.size() * ab.t34.size();
-            max_ab_t12 = std::max(max_ab_t12, ab.t12.size());
-            max_ab_t34 = std::max(max_ab_t34, ab.t34.size());
-        }
-#endif
 
         std::size_t work = 0;
         for (int j_idx : jobs_by_group[gidx]) {
@@ -2566,45 +2310,16 @@ void harvest_b4_impl(
         }
         group_work[gidx] = work;
     }
-    
+
     int useful_group_count = 0;
     for (std::size_t w : group_work) {
         total_group_work += w;
         useful_group_count += (w != 0);
     }
 
-#if B4_ENABLE_WORK_DIAGNOSTICS
-    std::size_t nonzero_work_groups = 0;
-    std::size_t max_group_work = 0;
-    std::size_t min_nonzero_group_work = std::numeric_limits<std::size_t>::max();
-
-    for (std::size_t w : group_work) {
-        if (w == 0) continue;
-        ++nonzero_work_groups;
-        max_group_work = std::max(max_group_work, w);
-        min_nonzero_group_work = std::min(min_nonzero_group_work, w);
-    }
-    if (nonzero_work_groups == 0) {
-        min_nonzero_group_work = 0;
-    }
-
-    std::size_t total_scheduled_ab_refs = 0;
-    std::size_t max_scheduled_ab_refs_per_job = 0;
-    std::size_t nonempty_jobs = 0;
-
-    for (const JobHybridZ& job : jobs) {
-        const KGroupZ& g = groups[job.group_idx];
-        const std::size_t refs = g.ab_indices_for_dk_slot[job.dk_slot].size();
-        if (refs != 0) ++nonempty_jobs;
-        total_scheduled_ab_refs += refs;
-        max_scheduled_ab_refs_per_job =
-            std::max(max_scheduled_ab_refs_per_job, refs);
-    }
-#endif
-    
     std::vector<int> group_order(groups.size());
     for (int gidx = 0; gidx < static_cast<int>(groups.size()); ++gidx) group_order[gidx] = gidx;
-    
+
     std::sort(group_order.begin(), group_order.end(),
               [&](int lhs, int rhs) {
         const std::size_t wl = group_work[lhs];
@@ -2613,24 +2328,20 @@ void harvest_b4_impl(
         return lhs < rhs;
     }
               );
-    
+
     const int nthreads = b4_choose_num_threads_for_group_work(useful_group_count, total_group_work);
-    
+
 #if B4_ENABLE_DIAGNOSTICS
     std::cerr << "Nb threads: " << nthreads << "\n";
 #endif
-    
-#if B4_ENABLE_TIMING
-    std::vector<ThreadTimingZ> timings(nthreads);
-#endif
-    
+
     omp_set_dynamic(0);
-    
+
     const std::size_t max_t12 =
     (FixedIdx == 1 || FixedIdx == 2)
     ? Dim_ls[0]
     : Dim_ls[0] * Dim_ls[1];
-    
+
 #pragma omp parallel num_threads(nthreads)
     {
         if (thread_stats != nullptr && omp_get_thread_num() == 0) {
@@ -2640,256 +2351,116 @@ void harvest_b4_impl(
             thread_stats->maximum = std::max(thread_stats->maximum, observed);
             ++thread_stats->calls;
         }
-#if B4_ENABLE_TIMING
-        const int tid = omp_get_thread_num();
-#endif
 
-        std::vector<RhoComplexTileZ<RhoTile>> pre_t12_buffer(max_t12);
-        
-        ThreadWorkspaceTileZ<RhoTile> ws12;
-        ws12.init_dims(ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min);
-        ws12.resize((Dl1_max - ws12_DJ1_min) / 2 + 1, (Dl2_max - ws12_DJ2_min) / 2 + 1, (DmaxJ12_global - ws12_DJ_min) / 2 + 1);
-        
-        ThreadWorkspaceTileZ<RhoTile> ws34;
-        ws34.init_dims(ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min);
-        ws34.resize((Dl3_max - ws34_DJ1_min) / 2 + 1, (Dl4_max - ws34_DJ2_min) / 2 + 1, (DmaxJ34_global - ws34_DJ_min) / 2 + 1);
-        
+        std::vector<RhoRealTileZ<RhoTile>> pre_t12_buffer;
+        ThreadWorkspaceTileZ<RhoTile> ws12, ws34_storage;
+        auto& ws34 = same_pair ? ws12 : ws34_storage;
+        try {
+            pre_t12_buffer.resize(max_t12);
+            ws12.init_dims(ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min);
+            ws12.resize((Dl1_max - ws12_DJ1_min) / 2 + 1, ws12_dim2, ws12_dim3);
+            if (!same_pair) {
+                ws34.init_dims(ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min);
+                ws34.resize((Dl3_max - ws34_DJ1_min) / 2 + 1, ws34_dim2, ws34_dim3);
+            }
+        } catch (...) { failure.capture(); }
+
         EvalBuffersHybridZ<RhoTile> buf;
-        
+
 #pragma omp for schedule(dynamic, 1)
         for (int ord = 0; ord < static_cast<int>(group_order.size()); ++ord) {
-            const int gidx = group_order[ord];
-            const KGroupZ& g = groups[gidx];
-            const GroupHarvestIndexZ& gi = group_indices[gidx];
-            
-            for (const OutputZeroBlockZ& zb : zero_blocks_by_group[gidx]) {
-                std::fill(dst + zb.begin, dst + zb.end, 0.0);
-            }
-            
-            buf.resize(static_cast<int>(g.unique_a.size()));
-            
-            for (int j_idx : jobs_by_group[gidx]) {
-                const JobHybridZ& job = jobs[j_idx];
-                const KappaTapeZ& tape12 = tapes12[job.Dk12];
-                const KappaTapeZ& tape34 = tapes34[job.Dk12];
-                
-#if B4_ENABLE_TIMING
-                double job_kappa12_time = 0.0;
-                double job_kappa34_time = 0.0;
-                double job_contract_time = 0.0;
-#endif
-                
-                for (int pt0 = 0; pt0 < V_LEN; pt0 += RhoTile) {
-                    constexpr int npt = RhoTile;
-                    const double* __restrict rho_tile = job.rhos + pt0;
-                    
-                    alignas(64) double W_ARR[RhoTile];
-                    for (int lane = 0; lane < npt; ++lane) W_ARR[lane] = job.quad_weights[pt0 + lane];
-                    
-#if B4_ENABLE_TIMING
-                    const double t0 = omp_get_wtime();
-#endif
-                    
-                    KappaFastZ_ExecuteTapeTile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, rho_tile, npt, job.Dk12, DmaxJ12_global, LF, ws12, tape12, &seed_cache12);
-                    
-#if B4_ENABLE_TIMING
-                    const double t1 = omp_get_wtime();
-#endif
-                    
-                    KappaFastZ_ExecuteTapeTile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, rho_tile, npt, job.Dk12, DmaxJ34_global, LF, ws34, tape34, &seed_cache34);
-                    
-#if B4_ENABLE_TIMING
-                    const double t2 = omp_get_wtime();
-#endif
-                    
-                    for (int ia = 0; ia < static_cast<int>(g.unique_a.size()); ++ia) {
-                        const int idx12 = gi.min12_idx[ia];
-                        const int idx34 = gi.min34_idx[ia];
-                        const double* __restrict z12r = ws12.cell_R(idx12);
-                        const double* __restrict z12i = ws12.cell_I(idx12);
-                        const double* __restrict z34r = ws34.cell_R(idx34);
-                        const double* __restrict z34i = ws34.cell_I(idx34);
-                        double* __restrict mR = buf.min_R.data() + ia * RhoTile;
-                        double* __restrict mI = buf.min_I.data() + ia * RhoTile;
-#pragma omp simd
-                        for (int lane = 0; lane < npt; ++lane) {
-                            mR[lane] = z12r[lane] * z34r[lane] - z12i[lane] * z34i[lane];
-                            mI[lane] = -(z12r[lane] * z34i[lane] + z12i[lane] * z34r[lane]);
-                        }
-                    }
-                    
-                    for (int ab_idx : g.ab_indices_for_dk_slot[job.dk_slot]) {
-                        const ABTaskZ& ab = g.ab_tasks[ab_idx];
-                        
-                        const double* __restrict mR = buf.min_R.data() + ab.a_pos * RhoTile;
-                        const double* __restrict mI = buf.min_I.data() + ab.a_pos * RhoTile;
-                        
-                        alignas(64) double w_mR[RhoTile];
-                        alignas(64) double w_mI[RhoTile];
-                        
-                        #pragma omp simd
-                        for (int lane = 0; lane < RhoTile; ++lane) {
-                            double w_base = W_ARR[lane] * ab.base_pref;
-                            w_mR[lane] = w_base * mR[lane];
-                            w_mI[lane] = w_base * mI[lane];
-                        }
-                        
-                        if (pre_t12_buffer.size() < ab.t12.size()) {
-                            pre_t12_buffer.resize(ab.t12.size());
-                        }
-                        
-                        for (size_t i = 0; i < ab.t12.size(); ++i) {
-                            const HalfTaskZ& t12 = ab.t12[i];
-                            const double* r12 = ws12.cell_R(t12.dp_idx);
-                            const double* i12 = ws12.cell_I(t12.dp_idx);
-                            const double f12 = t12.fact;
-                            
-                            switch (t12.dsum & 3) {
-                                case 0:
-                                    #pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] =  r12[lane] * f12; pre_t12_buffer[i].I[lane] = -i12[lane] * f12; }
-                                    break;
-                                case 1:
-                                    #pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] =  i12[lane] * f12; pre_t12_buffer[i].I[lane] =  r12[lane] * f12; }
-                                    break;
-                                case 2:
-                                    #pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] = -r12[lane] * f12; pre_t12_buffer[i].I[lane] =  i12[lane] * f12; }
-                                    break;
-                                default:
-                                    #pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] = -i12[lane] * f12; pre_t12_buffer[i].I[lane] = -r12[lane] * f12; }
-                                    break;
-                            }
-                        }
-                        
-                        alignas(64) double P_R[RhoTile];
-                        alignas(64) double P_I[RhoTile];
-                        
-                        for (const HalfTaskZ& t34 : ab.t34) {
-                            const double* __restrict r34 = ws34.cell_R(t34.dp_idx);
-                            const double* __restrict i34 = ws34.cell_I(t34.dp_idx);
-                            const double f34 = t34.fact;
-                            
-                            switch (t34.dsum & 3) {
-                                case 0:
-#pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) {
-                                        double wfR = w_mR[lane] * f34, wfI = w_mI[lane] * f34;
-                                        P_R[lane] = r34[lane] * wfR - i34[lane] * wfI;
-                                        P_I[lane] = r34[lane] * wfI + i34[lane] * wfR;
-                                    }
-                                    break;
-                                case 1:
-#pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) {
-                                        double wfR = w_mR[lane] * f34, wfI = w_mI[lane] * f34;
-                                        P_R[lane] = i34[lane] * wfR + r34[lane] * wfI;
-                                        P_I[lane] = i34[lane] * wfI - r34[lane] * wfR;
-                                    }
-                                    break;
-                                case 2:
-#pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) {
-                                        double n_wfR = -w_mR[lane] * f34, n_wfI = -w_mI[lane] * f34;
-                                        P_R[lane] = r34[lane] * n_wfR - i34[lane] * n_wfI;
-                                        P_I[lane] = r34[lane] * n_wfI + i34[lane] * n_wfR;
-                                    }
-                                    break;
-                                default:
-#pragma omp simd
-                                    for (int lane = 0; lane < RhoTile; ++lane) {
-                                        double wfR = w_mR[lane] * f34, wfI = w_mI[lane] * f34;
-                                        P_R[lane] = -i34[lane] * wfR - r34[lane] * wfI;
-                                        P_I[lane] = -i34[lane] * wfI + r34[lane] * wfR;
-                                    }
-                                    break;
-                            }
-                            
-                            const std::size_t out_base34 = ab.flat_out_base + t34.flat_offset;
-                            
-                            for (size_t i = 0; i < ab.t12.size(); ++i) {
-                                double sum = 0.0;
-#pragma omp simd reduction(+:sum)
-                                for (int lane = 0; lane < RhoTile; ++lane) {
-                                    sum += P_R[lane] * pre_t12_buffer[i].R[lane] + P_I[lane] * pre_t12_buffer[i].I[lane];
-                                }
-                                dst[out_base34 + ab.t12[i].flat_offset] += sum;
-                            }
-                        }
-                    }
-                    
-#if B4_ENABLE_TIMING
-                    const double t3 = omp_get_wtime();
-                    job_kappa12_time += t1 - t0;
-                    job_kappa34_time += t2 - t1;
-                    job_contract_time += t3 - t2;
-                    timings[tid].tiles += 1;
-#endif
+            if (failure.failed.load()) continue;
+            try {
+                const int gidx = group_order[ord];
+                const KGroupZ& g = groups[gidx];
+                const GroupHarvestIndexZ& gi = group_indices[gidx];
+
+                for (const OutputZeroBlockZ& zb : zero_blocks_by_group[gidx]) {
+                    std::fill(dst + zb.begin, dst + zb.end, 0.0);
                 }
-#if B4_ENABLE_TIMING
-                const double t_clear_start = omp_get_wtime();
-#endif
-                
-                
-#if B4_ENABLE_TIMING
-                ThreadTimingZ& tm = timings[tid];
-                tm.kappa12_seconds += job_kappa12_time;
-                tm.kappa34_seconds += job_kappa34_time;
-                tm.contract_seconds += job_contract_time;
-                tm.clear_seconds += omp_get_wtime() - t_clear_start;
-#endif
-            }
+
+                buf.resize(static_cast<int>(g.unique_a.size()));
+
+                for (int j_idx : jobs_by_group[gidx]) {
+                    const JobHybridZ& job = jobs[j_idx];
+                    const KappaTapeZ& tape12 = tapes12[job.Dk12];
+                    const KappaTapeZ& tape34 = tapes34[job.Dk12];
+
+                    for (int pt0 = 0; pt0 < static_cast<int>(job.rhos.size()); pt0 += RhoTile) {
+                        const int npt = std::min(RhoTile, static_cast<int>(job.rhos.size()) - pt0);
+                        const double* __restrict rho_tile = job.rhos.data() + pt0;
+
+                        alignas(64) double W_ARR[RhoTile]{};
+                        for (int lane = 0; lane < npt; ++lane) W_ARR[lane] = job.quad_weights[pt0 + lane];
+
+                        KappaFastZ_ExecuteTapeTile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, rho_tile, npt, job.Dk12, DmaxJ12_global, ws12, tape12);
+
+                        if (!same_pair) KappaFastZ_ExecuteTapeTile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, rho_tile, npt, job.Dk12, DmaxJ34_global, ws34, tape34);
+
+                        // Fold the quadrature weight into the boundary product once
+                        // for every unique physical intertwiner, then reuse it for b.
+                        for (int ia = 0; ia < static_cast<int>(g.unique_a.size()); ++ia) {
+                            const double* __restrict f12 = ws12.cell_R(gi.min12_idx[ia]);
+                            const double* __restrict f34 = ws34.cell_R(gi.min34_idx[ia]);
+                            double* __restrict mF = buf.min_F.data() + ia * RhoTile;
+#pragma omp simd
+                            for (int lane = 0; lane < npt; ++lane) {
+                                mF[lane] = W_ARR[lane] * f12[lane] * f34[lane];
+                            }
+                        }
+
+                        for (int ab_idx : g.ab_indices_for_dk_slot[job.dk_slot]) {
+                            const ABTaskZ& ab = g.ab_tasks[ab_idx];
+                            const double* __restrict mF = buf.min_F.data() + ab.a_pos * RhoTile;
+                            alignas(64) double w_mF[RhoTile]{};
+#pragma omp simd
+                            for (int lane = 0; lane < npt; ++lane) {
+                                w_mF[lane] = ab.base_pref * mF[lane];
+                            }
+
+                            if (pre_t12_buffer.size() < ab.t12.size()) {
+                                pre_t12_buffer.resize(ab.t12.size());
+                            }
+                            for (std::size_t i = 0; i < ab.t12.size(); ++i) {
+                                const HalfTaskZ& t12 = ab.t12[i];
+                                const double* __restrict f12 = ws12.cell_R(t12.dp_idx);
+                                const double fact12 = t12.fact;
+#pragma omp simd
+                                for (int lane = 0; lane < npt; ++lane) {
+                                    pre_t12_buffer[i].F[lane] = fact12 * f12[lane];
+                                }
+                            }
+
+                            alignas(64) double P_F[RhoTile]{};
+                            for (const HalfTaskZ& t34 : ab.t34) {
+                                const double* __restrict f34 = ws34.cell_R(t34.dp_idx);
+                                const double fact34 = t34.fact;
+#pragma omp simd
+                                for (int lane = 0; lane < npt; ++lane) {
+                                    P_F[lane] = f34[lane] * (w_mF[lane] * fact34);
+                                }
+                                const std::size_t out_base34 = ab.flat_out_base + t34.flat_offset;
+                                for (std::size_t i = 0; i < ab.t12.size(); ++i) {
+                                    double sum = 0.0;
+#pragma omp simd reduction(+:sum)
+                                    for (int lane = 0; lane < npt; ++lane) {
+                                        sum += P_F[lane] * pre_t12_buffer[i].F[lane];
+                                    }
+                                    dst[out_base34 + ab.t12[i].flat_offset] += sum;
+                                }
+                            }
+                        }
+
+                    }
+
+                }
+            } catch (...) { failure.capture(); }
         }
     }
-    
-#if B4_ENABLE_TIMING
-    double sum_kappa12 = 0, sum_kappa34 = 0, sum_contract = 0, sum_clear = 0;
-    double max_kappa12 = 0, max_kappa34 = 0, max_contract = 0, max_clear = 0;
-    std::uint64_t total_tiles = 0;
-    for (const ThreadTimingZ& tm : timings) {
-        sum_kappa12 += tm.kappa12_seconds; sum_kappa34 += tm.kappa34_seconds;
-        sum_contract += tm.contract_seconds; sum_clear += tm.clear_seconds;
-        max_kappa12 = std::max(max_kappa12, tm.kappa12_seconds);
-        max_kappa34 = std::max(max_kappa34, tm.kappa34_seconds);
-        max_contract = std::max(max_contract, tm.contract_seconds);
-        max_clear = std::max(max_clear, tm.clear_seconds);
-        total_tiles += tm.tiles;
-    }
-    std::cerr << "Timing diagnostics for harvest_b4<" << FixedIdx << ", " << Rank << ">\n"
-    << "  tiles:              " << total_tiles << "\n";
 
-#if B4_ENABLE_WORK_DIAGNOSTICS
-    b4_print_int_span_stats("a_vals", a_vals);
-    b4_print_int_span_stats("b_vals", b_vals);
-    std::cerr
-    << "  groups:             " << groups.size() << "\n"
-    << "  nonempty groups:    " << nonempty_groups << "\n"
-    << "  jobs:               " << jobs.size() << "\n"
-    << "  nonempty jobs:      " << nonempty_jobs << "\n"
-    << "  ab tasks:           " << total_ab_tasks << "\n"
-    << "  scheduled ab refs:  " << total_scheduled_ab_refs << "\n"
-    << "  max ab refs/job:    " << max_scheduled_ab_refs_per_job << "\n"
-    << "  unique a refs sum:  " << total_unique_a_refs << "\n"
-    << "  unique b refs sum:  " << total_unique_b_refs << "\n"
-    << "  total t12 entries:  " << total_t12_entries << "\n"
-    << "  total t34 entries:  " << total_t34_entries << "\n"
-    << "  ab t12*t34 once:    " << total_t12_t34_pairs_once << "\n"
-    << "  scheduled work:     " << total_group_work << "\n"
-    << "  min group work:     " << min_nonzero_group_work << "\n"
-    << "  max group work:     " << max_group_work << "\n"
-    << "  max group ab tasks: " << max_group_ab_tasks << "\n"
-    << "  max |t12| per ab:   " << max_ab_t12 << "\n"
-    << "  max |t34| per ab:   " << max_ab_t34 << "\n";
-#endif
+    failure.check();
+    b4block::check_output({dst, out_size});
 
-    std::cerr
-    << "  kappa12 CPU-sec:    " << sum_kappa12 << " | max-thread-sec: " << max_kappa12 << "\n"
-    << "  kappa34 CPU-sec:    " << sum_kappa34 << " | max-thread-sec: " << max_kappa34 << "\n"
-    << "  contraction CPU-sec:" << sum_contract << " | max-thread-sec: " << max_contract << "\n"
-    << "  clearing CPU-sec:   " << sum_clear << " | max-thread-sec: " << max_clear << "\n";
-#endif
 }
 
 template <int FixedIdx, int Rank>
@@ -2927,11 +2498,6 @@ void harvest_b4(
         out_tensor, ell0, reduce_exchange12_harvest, prescription, thread_stats);
 }
 
-
-
-
-
-
 // ----------------------------------------------------------------------------
 // SPECIALIZED RANK 4 HARVESTER
 // ----------------------------------------------------------------------------
@@ -2950,11 +2516,6 @@ struct KGroupZ_Rank4 {
     std::vector<std::vector<int>> ab_indices_for_dk_slot;
 };
 
-struct GroupHarvestIndexZ_Rank4 {
-    int min12_idx;
-    int min34_idx;
-};
-
 template <int FixedIdx, int RhoTile>
 void harvest_b4_rank4_impl(
     int Dj1, int Dj2, int Dj3, int Dj4,
@@ -2967,32 +2528,29 @@ void harvest_b4_rank4_impl(
 {
     static_assert(RhoTile == 4 || RhoTile == 8 || RhoTile == 16,
                   "RhoTile must be one of the compiled booster tile widths");
-    //[PROFILER] Start Timer
-    #if B4_ENABLE_TIMING
-    double t_start = omp_get_wtime();
-    #endif
 
     const std::size_t b_size = b_vals.size();
-    
-    const std::size_t out_size =
-    Dim_ls[0] * Dim_ls[1] * Dim_ls[2] * b_size;
-    
-    if (out_size == 0) return;
 
-    // Fast zeroing (OpenMP thread spin-up takes longer than zeroing 416KB, do it sequentially)
+    const auto out_size = b4block::output_size({Dj1,Dj2,Dj3,Dj4}, Dim_ls, ell0,
+                                               {&a, 1}, b_vals, out_tensor.size());
+    if (!out_size) return;
+    b4block::ParallelFailure failure;
+    const int max_di = a;
+    const auto max_dk = *std::max_element(b_vals.begin(), b_vals.end());
+
     double* __restrict dst = out_tensor.data();
     std::fill(dst, dst + out_size, 0.0);
-    
+
     const double rho1 = simplicity_constraint(gamma, Dj1, prescription);
     const double rho2 = simplicity_constraint(gamma, Dj2, prescription);
     const double rho3 = simplicity_constraint(gamma, Dj3, prescription);
     const double rho4 = simplicity_constraint(gamma, Dj4, prescription);
-    
+
     int Dl1_max;
     int Dl2_max;
     int Dl3_max;
     int Dl4_max;
-    
+
     static_assert(FixedIdx >= 1 && FixedIdx <= 4,
                   "FixedIdx must be in {1,2,3,4}");
 
@@ -3002,11 +2560,6 @@ void harvest_b4_rank4_impl(
     const int off3 = (FixedIdx <= 2) ? 2 * static_cast<int>(ell0[1])
                    : (FixedIdx == 3) ? 0 : 2 * static_cast<int>(ell0[2]);
     const int off4 = (FixedIdx == 4) ? 0 : 2 * static_cast<int>(ell0[2]);
-
-    const int dsum01 = static_cast<int>(ell0[0]);
-    const int dsum12 = static_cast<int>(ell0[1] + ell0[2]);
-    const int dsum01_pair = static_cast<int>(ell0[0] + ell0[1]);
-    const int dsum2 = static_cast<int>(ell0[2]);
 
     // Optional harvest reduction using the 1<->2 booster symmetry.
     // For FixedIdx=3/4 the first two booster legs are both tensor axes
@@ -3019,7 +2572,7 @@ void harvest_b4_rank4_impl(
         Dj1 == Dj2 &&
         Dim_ls[0] == Dim_ls[1] &&
         ell0[0] == ell0[1];
-    
+
     if constexpr (FixedIdx == 1) {
         Dl1_max = Dj1;
         Dl2_max = Dj2 + off2 + 2 * static_cast<int>(Dim_ls[0] - 1);
@@ -3044,20 +2597,25 @@ void harvest_b4_rank4_impl(
         Dl3_max = Dj3 + off3 + 2 * static_cast<int>(Dim_ls[2] - 1);
         Dl4_max = Dj4;
     }
-    
-    const int DmaxJ12_global = Dl1_max + Dl2_max;
-    const int DmaxJ34_global = Dl3_max + Dl4_max;
-    
+
+    // No ordinary predecessor has a larger J. The physical i may be
+    // larger than all requested k, and both physical products are needed.
+    const int cap = std::max(max_di, max_dk);
+    const int DmaxJ12_global = std::min(cap, Dl1_max + Dl2_max);
+    const int DmaxJ34_global = std::min(cap, Dl3_max + Dl4_max);
+
+    // Identical *ordered* pairs on exactly the same rectangular domain
+    // have the same physical seed, tape, strides and table at every node.
+    const bool same_pair = Dj1 == Dj3 && Dj2 == Dj4 &&
+                           Dl1_max == Dl3_max && Dl2_max == Dl4_max;
     PureGeomCacheZ geom12;
     geom12.init(Dl1_max, Dl2_max, DmaxJ12_global, Dj1, Dj2);
     PureGeomCacheZ geom34;
-    geom34.init(Dl3_max, Dl4_max, DmaxJ34_global, Dj3, Dj4);
+    if (!same_pair) geom34.init(Dl3_max, Dl4_max, DmaxJ34_global, Dj3, Dj4);
 
-    KappaSeed3jCacheZ seed_cache12;
-    seed_cache12.init(Dj1, Dj2, DmaxJ12_global);
-    KappaSeed3jCacheZ seed_cache34;
-    seed_cache34.init(Dj3, Dj4, DmaxJ34_global);
-    
+    const double external12 = b4seed::external_logabs(Dj1, Dj2, rho1, rho2);
+    const double external34 = same_pair ? external12 : b4seed::external_logabs(Dj3, Dj4, rho3, rho4);
+
     const int ws12_DJ1_min = Dj1;
     const int ws12_DJ2_min = Dj2;
     const int ws12_DJ_min  = DmaxJ12_global & 1;
@@ -3065,7 +2623,7 @@ void harvest_b4_rank4_impl(
     const int ws12_dim3 = (DmaxJ12_global - ws12_DJ_min) / 2 + 1;
     const int ws12_stride2 = ws12_dim3 + 2;
     const int ws12_stride1 = (ws12_dim2 + 2) * ws12_stride2;
-    
+
     const int ws34_DJ1_min = Dj3;
     const int ws34_DJ2_min = Dj4;
     const int ws34_DJ_min  = DmaxJ34_global & 1;
@@ -3073,10 +2631,10 @@ void harvest_b4_rank4_impl(
     const int ws34_dim3 = (DmaxJ34_global - ws34_DJ_min) / 2 + 1;
     const int ws34_stride2 = ws34_dim3 + 2;
     const int ws34_stride1 = (ws34_dim2 + 2) * ws34_stride2;
-    
+
     std::vector<KGroupZ_Rank4> groups;
     groups.reserve(b_vals.empty() ? 0 : (b_vals.back() / 2 + 2));
-    
+
     auto get_group_index = [&](int k12_max) -> int {
         for (int i = 0; i < static_cast<int>(groups.size()); ++i) {
             if (groups[i].k12_max == k12_max) return i;
@@ -3084,36 +2642,30 @@ void harvest_b4_rank4_impl(
         groups.push_back(KGroupZ_Rank4{k12_max, {}, {}});
         return static_cast<int>(groups.size()) - 1;
     };
-    
+
     for (std::size_t b_idx = 0; b_idx < b_size; ++b_idx) {
         const int b = b_vals[b_idx];
         KGroupZ_Rank4& g = groups[get_group_index(std::min(a, b))];
-        
+
         ABTaskZ_Rank4 ab;
         ab.b = b;
         ab.flat_out_base = Dim_ls[0] * Dim_ls[1] * Dim_ls[2] * b_idx;
-        
-        ab.base_pref =
-        (((a - b) / 2) & 1 ? -1.0 : 1.0) *
-        B4_PI * B4_PI / 32.0 *
-        (a + 1.0) * (b + 1.0) *
-        std::sqrt((a + 1.0) * (b + 1.0)) *
-        std::sqrt((Dj1 + 1.0) * (Dj2 + 1.0) * (Dj3 + 1.0) * (Dj4 + 1.0)) *
-        z_to_k_factor(Dj1, Dj2, a, Dj1, Dj2) *
-        z_to_k_factor(Dj3, Dj4, a, Dj3, Dj4);
-        
+
+        ab.base_pref = B4_PI * B4_PI / 32.0 *
+                std::sqrt((a + 1.0) * (b + 1.0));
+
         if constexpr (FixedIdx == 1 || FixedIdx == 2) {
             for (int d1 = 0; d1 < static_cast<int>(Dim_ls[0]); ++d1) {
                 int Dl1 = (FixedIdx == 1) ? Dj1 : Dj1 + off1 + 2 * d1;
                 int Dl2 = (FixedIdx == 1) ? Dj2 + off2 + 2 * d1 : Dj2;
                 if (b < iabs_int(Dl1 - Dl2) || b > Dl1 + Dl2) continue;
                 if (Dj1 == Dj2 && Dl1 == Dl2 && (((b - a) / 2) & 1)) continue;
-                
+
                 HalfTaskZ t;
                 t.dp_idx = ws_flat_idx_precomputed(Dl1, Dl2, b, ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min, ws12_stride1, ws12_stride2);
                 t.flat_offset = d1;
-                t.dsum = dsum01 + d1;
-                t.fact = std::sqrt((Dl1 + 1.0) * (Dl2 + 1.0)) * z_to_k_factor(Dl1, Dl2, b, Dj1, Dj2);
+
+                t.fact = (((Dl1 - Dj1 + Dl2 - Dj2) / 2) & 1) ? -1.0 : 1.0;
                 ab.t12.push_back(t);
             }
             for (int d2 = 0; d2 < static_cast<int>(Dim_ls[1]); ++d2) {
@@ -3122,12 +2674,12 @@ void harvest_b4_rank4_impl(
                     int Dl4 = Dj4 + off4 + 2 * d3;
                     if (b < iabs_int(Dl3 - Dl4) || b > Dl3 + Dl4) continue;
                     if (Dj3 == Dj4 && Dl3 == Dl4 && (((b - a) / 2) & 1)) continue;
-                    
+
                     HalfTaskZ t;
                     t.dp_idx = ws_flat_idx_precomputed(Dl3, Dl4, b, ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min, ws34_stride1, ws34_stride2);
                     t.flat_offset = Dim_ls[0] * d2 + Dim_ls[0] * Dim_ls[1] * d3;
-                    t.dsum = dsum12 + d2 + d3;
-                    t.fact = std::sqrt((Dl3 + 1.0) * (Dl4 + 1.0)) * z_to_k_factor(Dl3, Dl4, b, Dj3, Dj4);
+
+                    t.fact = (((Dl3 - Dj3 + Dl4 - Dj4) / 2) & 1) ? -1.0 : 1.0;
                     ab.t34.push_back(t);
                 }
             }
@@ -3140,12 +2692,12 @@ void harvest_b4_rank4_impl(
                     int Dl2 = Dj2 + off2 + 2 * d2;
                     if (b < iabs_int(Dl1 - Dl2) || b > Dl1 + Dl2) continue;
                     if (Dj1 == Dj2 && Dl1 == Dl2 && (((b - a) / 2) & 1)) continue;
-                    
+
                     HalfTaskZ t;
                     t.dp_idx = ws_flat_idx_precomputed(Dl1, Dl2, b, ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min, ws12_stride1, ws12_stride2);
                     t.flat_offset = d1 + Dim_ls[0] * d2;
-                    t.dsum = dsum01_pair + d1 + d2;
-                    t.fact = std::sqrt((Dl1 + 1.0) * (Dl2 + 1.0)) * z_to_k_factor(Dl1, Dl2, b, Dj1, Dj2);
+
+                    t.fact = (((Dl1 - Dj1 + Dl2 - Dj2) / 2) & 1) ? -1.0 : 1.0;
                     ab.t12.push_back(t);
                 }
             }
@@ -3154,24 +2706,24 @@ void harvest_b4_rank4_impl(
                 int Dl4 = (FixedIdx == 3) ? Dj4 + off4 + 2 * d3 : Dj4;
                 if (b < iabs_int(Dl3 - Dl4) || b > Dl3 + Dl4) continue;
                 if (Dj3 == Dj4 && Dl3 == Dl4 && (((b - a) / 2) & 1)) continue;
-                
+
                 HalfTaskZ t;
                 t.dp_idx = ws_flat_idx_precomputed(Dl3, Dl4, b, ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min, ws34_stride1, ws34_stride2);
                 t.flat_offset =  Dim_ls[0] *  Dim_ls[1] * d3;
-                t.dsum = dsum2 + d3;
-                t.fact = std::sqrt((Dl3 + 1.0) * (Dl4 + 1.0)) * z_to_k_factor(Dl3, Dl4, b, Dj3, Dj4);
+
+                t.fact = (((Dl3 - Dj3 + Dl4 - Dj4) / 2) & 1) ? -1.0 : 1.0;
                 ab.t34.push_back(t);
             }
         }
-        
+
         if (!ab.t12.empty() && !ab.t34.empty()) {
             g.ab_tasks.push_back(std::move(ab));
         }
     }
-    
+
     const bool symmetric_pair = (Dj1 == Dj2 || Dj3 == Dj4);
     int max_Dk12 = 0;
-    
+
     for (KGroupZ_Rank4& g : groups) {
         max_Dk12 = std::max(max_Dk12, g.k12_max);
         const int start_Dk = g.k12_max & 1;
@@ -3196,99 +2748,103 @@ void harvest_b4_rank4_impl(
             }
         }
     }
-    
+
     std::vector<KappaTapeZ> tapes12(max_Dk12 + 1);
     std::vector<KappaTapeZ> tapes34(max_Dk12 + 1);
 
+    b4gauss::Parameters gaussian_parameters;
+    gaussian_parameters.dj = {{Dj1, Dj2, Dj3, Dj4}};
+    gaussian_parameters.gamma = gamma;
+    gaussian_parameters.shifted = prescription == sl2cfoamxx::SimplicityConstraint::gamma_j_p1;
+    gaussian_parameters.total_lift = (Dl1_max + Dl2_max + Dl3_max + Dl4_max - Dj1 - Dj2 - Dj3 - Dj4) / 2;
+    gaussian_parameters.dk = max_dk;
+    gaussian_parameters.di = a;
     std::vector<JobHybridZ> jobs;
-    const auto& rule = get_split_gl64_rule();
-    const double Jtot = 0.5 * (Dj1 + Dj2 + Dj3 + Dj4);
-    
+
     std::size_t total_work = 0;
+    // All groups in this block use the same maxima (i, k and total lift).
+    // Consequently there is exactly one complete grid per nu. Construct it
+    // once and attach every matching task to the same pair-table evaluation.
+    std::vector<int> by_sector(max_Dk12 + 1, -1);
     for (int gidx = 0; gidx < static_cast<int>(groups.size()); ++gidx) {
-        KGroupZ_Rank4& g = groups[gidx];
-        const double W = std::sqrt((gamma > 1.0) ? (Jtot + 4.0) * gamma : (Jtot + 4.0));
+        const auto& g = groups[gidx];
         for (int slot = 0; slot < static_cast<int>(g.ab_indices_for_dk_slot.size()); ++slot) {
             if (g.ab_indices_for_dk_slot[slot].empty()) continue;
-            JobHybridZ job{};
-            job.group_idx = gidx;
-            job.dk_slot = slot;
-            job.Dk12 = (g.k12_max & 1) + 2 * slot;
-            const double k = 0.5 * job.Dk12;
-            const double k_symmetry_factor = (job.Dk12 == 0) ? 0.5 : 1.0;
-            for (int pt = 0; pt < V_LEN; ++pt) {
-                const double xi = rule.x[pt];
-                const double inv_comp = 1.0 / (1.0 - xi * xi);
-                const double inv_sqrt = std::sqrt(inv_comp);
-                job.rhos[pt] = simplicity_constraint(
-                    gamma, g.k12_max, prescription) + W * xi * inv_sqrt;
-                const double measure = job.rhos[pt] * job.rhos[pt] + k * k;
-                job.quad_weights[pt] = rule.w[pt] * W * inv_comp * inv_sqrt * measure * k_symmetry_factor;
+            const int dnu = (g.k12_max & 1) + 2 * slot;
+            auto& chosen = by_sector[dnu];
+            if (chosen < 0) {
+                chosen = static_cast<int>(jobs.size());
+                auto& job = jobs.emplace_back();
+                job.Dk12 = dnu;
+                b4block::fill_quadrature(job, gaussian_parameters);
             }
-            jobs.push_back(job);
+            auto& selected = jobs[chosen];
             for (int ab_idx : g.ab_indices_for_dk_slot[slot]) {
-                total_work += g.ab_tasks[ab_idx].t12.size() * g.ab_tasks[ab_idx].t34.size();
+                const auto& ab = g.ab_tasks[ab_idx];
+                selected.harvest.push_back(&ab);
+                const auto cost = ab.t12.size() * ab.t34.size();
+                selected.work += cost;
+                total_work += cost;
             }
         }
     }
-    
+
     if (jobs.empty()) return;
-    
-    // Explicitly sort jobs to guarantee perfect static distribution.
+
+    // Distribute the larger coalesced jobs first. Physical i is fixed
+    // across every group and only needs two common workspace offsets.
     std::vector<int> job_order(jobs.size());
-    for(int i = 0; i < static_cast<int>(jobs.size()); ++i) job_order[i] = i;
-    std::sort(job_order.begin(), job_order.end(), [&](int lhs, int rhs) {
-        int work_lhs = groups[jobs[lhs].group_idx].ab_indices_for_dk_slot[jobs[lhs].dk_slot].size();
-        int work_rhs = groups[jobs[rhs].group_idx].ab_indices_for_dk_slot[jobs[rhs].dk_slot].size();
-        return work_lhs > work_rhs;
+    std::iota(job_order.begin(), job_order.end(), 0);
+    std::stable_sort(job_order.begin(), job_order.end(), [&](int lhs, int rhs) {
+        return jobs[lhs].work * jobs[lhs].rhos.size() > jobs[rhs].work * jobs[rhs].rhos.size();
     });
-    
-    std::vector<GroupHarvestIndexZ_Rank4> group_indices(groups.size());
-    for (std::size_t gidx = 0; gidx < groups.size(); ++gidx) {
-        group_indices[gidx].min12_idx = ws_flat_idx_precomputed(Dj1, Dj2, a, ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min, ws12_stride1, ws12_stride2);
-        group_indices[gidx].min34_idx = ws_flat_idx_precomputed(Dj3, Dj4, a, ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min, ws34_stride1, ws34_stride2);
-    }
-    
+    const int min12_idx = ws_flat_idx_precomputed(Dj1, Dj2, a, ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min, ws12_stride1, ws12_stride2);
+    const int min34_idx = ws_flat_idx_precomputed(Dj3, Dj4, a, ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min, ws34_stride1, ws34_stride2);
+
     const int nthreads = b4_choose_num_threads_for_group_work(static_cast<int>(jobs.size()), total_work);
-    
-    #if B4_ENABLE_TIMING
-    std::vector<ThreadTimingZ> timings(nthreads);
-    #endif
 
     omp_set_dynamic(0);
-    
+
     const std::size_t max_t12 =
     (FixedIdx == 1 || FixedIdx == 2)
     ? Dim_ls[0]
     : Dim_ls[0] * Dim_ls[1];
-    
+
     // Compile both tape families and execute their jobs within one parallel
     // region. Static schedules avoid lock-based work queues in both phases.
     #pragma omp parallel num_threads(nthreads)
     {
-        #if B4_ENABLE_TIMING
-        const int tid = omp_get_thread_num();
-        #endif
 
-        std::vector<RhoComplexTileZ<RhoTile>> pre_t12_buffer(max_t12);
-        
-        ThreadWorkspaceTileZ<RhoTile> ws12;
-        ws12.init_dims(ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min);
-        ws12.resize((Dl1_max - ws12_DJ1_min) / 2 + 1, (Dl2_max - ws12_DJ2_min) / 2 + 1, (DmaxJ12_global - ws12_DJ_min) / 2 + 1);
-        
-        ThreadWorkspaceTileZ<RhoTile> ws34;
-        ws34.init_dims(ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min);
-        ws34.resize((Dl3_max - ws34_DJ1_min) / 2 + 1, (Dl4_max - ws34_DJ2_min) / 2 + 1, (DmaxJ34_global - ws34_DJ_min) / 2 + 1);
-        
-        std::vector<double> thread_local_dst(out_size, 0.0);
+        std::vector<RhoRealTileZ<RhoTile>> pre_t12_buffer;
+        ThreadWorkspaceTileZ<RhoTile> ws12, ws34_storage;
+        auto& ws34 = same_pair ? ws12 : ws34_storage;
+        try {
+            pre_t12_buffer.resize(max_t12);
+            ws12.init_dims(ws12_DJ1_min, ws12_DJ2_min, ws12_DJ_min);
+            ws12.resize((Dl1_max - ws12_DJ1_min) / 2 + 1, ws12_dim2, ws12_dim3);
+            if (!same_pair) {
+                ws34.init_dims(ws34_DJ1_min, ws34_DJ2_min, ws34_DJ_min);
+                ws34.resize((Dl3_max - ws34_DJ1_min) / 2 + 1, ws34_dim2, ws34_dim3);
+            }
+        } catch (...) { failure.capture(); }
+
+        std::vector<double> local_buffer;
+        double* thread_local_dst = dst;
+        if (nthreads != 1) {
+            try {
+                local_buffer.resize(out_size, 0.0);
+                thread_local_dst = local_buffer.data();
+            } catch (...) { failure.capture(); }
+        }
 
         // Compile tapes with a static, lock-free assignment.
         #pragma omp for schedule(static, 1) nowait
         for (int Dk = 0; Dk <= max_Dk12; ++Dk) {
-            if (active_Dk[Dk]) {
-                tapes12[Dk].compile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, Dk, DmaxJ12_global, geom12);
-                tapes34[Dk].compile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, Dk, DmaxJ34_global, geom34);
-            }
+            if (!active_Dk[Dk] || failure.failed.load()) continue;
+            try {
+                tapes12[Dk].compile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, Dk, DmaxJ12_global, geom12, external12, LF);
+                if (!same_pair) tapes34[Dk].compile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, Dk, DmaxJ34_global, geom34, external34, LF);
+            } catch (...) { failure.capture(); }
         }
 
         // Wait until every tape is ready.
@@ -3297,185 +2853,86 @@ void harvest_b4_rank4_impl(
         // Execute jobs with a static, lock-free assignment.
         #pragma omp for schedule(static, 1)
         for (int ord = 0; ord < static_cast<int>(job_order.size()); ++ord) {
-            const int j_idx = job_order[ord];
-            const JobHybridZ& job = jobs[j_idx];
-            const KGroupZ_Rank4& g = groups[job.group_idx];
-            const GroupHarvestIndexZ_Rank4& gi = group_indices[job.group_idx];
-            
-            const KappaTapeZ& tape12 = tapes12[job.Dk12];
-            const KappaTapeZ& tape34 = tapes34[job.Dk12];
-            
-            for (int pt0 = 0; pt0 < V_LEN; pt0 += RhoTile) {
-                constexpr int npt = RhoTile;
-                const double* __restrict rho_tile = job.rhos + pt0;
-                
-                alignas(64) double W_ARR[RhoTile];
-                for (int lane = 0; lane < npt; ++lane) W_ARR[lane] = job.quad_weights[pt0 + lane];
-                
-                #if B4_ENABLE_TIMING
-                const double t0 = omp_get_wtime();
-                #endif
+            if (failure.failed.load()) continue;
+            try {
+                const int j_idx = job_order[ord];
+                const JobHybridZ& job = jobs[j_idx];
 
-                KappaFastZ_ExecuteTapeTile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, rho_tile, npt, job.Dk12, DmaxJ12_global, LF, ws12, tape12, &seed_cache12);
+                const KappaTapeZ& tape12 = tapes12[job.Dk12];
+                const KappaTapeZ& tape34 = tapes34[job.Dk12];
 
-                #if B4_ENABLE_TIMING
-                const double t1 = omp_get_wtime();
-                #endif
+                for (int pt0 = 0; pt0 < static_cast<int>(job.rhos.size()); pt0 += RhoTile) {
+                    const int npt = std::min(RhoTile, static_cast<int>(job.rhos.size()) - pt0);
+                    const double* __restrict rho_tile = job.rhos.data() + pt0;
 
-                KappaFastZ_ExecuteTapeTile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, rho_tile, npt, job.Dk12, DmaxJ34_global, LF, ws34, tape34, &seed_cache34);
-                
-                #if B4_ENABLE_TIMING
-                const double t2 = omp_get_wtime();
-                #endif
-                
-                alignas(64) double mR[RhoTile];
-                alignas(64) double mI[RhoTile];
-                
-                const double* __restrict z12r = ws12.cell_R(gi.min12_idx);
-                const double* __restrict z12i = ws12.cell_I(gi.min12_idx);
-                const double* __restrict z34r = ws34.cell_R(gi.min34_idx);
-                const double* __restrict z34i = ws34.cell_I(gi.min34_idx);
+                    alignas(64) double W_ARR[RhoTile]{};
+                    for (int lane = 0; lane < npt; ++lane) W_ARR[lane] = job.quad_weights[pt0 + lane];
 
-                #pragma omp simd
-                for (int lane = 0; lane < npt; ++lane) {
-                    mR[lane] = z12r[lane] * z34r[lane] - z12i[lane] * z34i[lane];
-                    mI[lane] = -(z12r[lane] * z34i[lane] + z12i[lane] * z34r[lane]);
-                }
-                
-                for (int ab_idx : g.ab_indices_for_dk_slot[job.dk_slot]) {
-                    const ABTaskZ_Rank4& ab = g.ab_tasks[ab_idx];
-                    
-                    alignas(64) double w_mR[RhoTile];
-                    alignas(64) double w_mI[RhoTile];
-                    
-                    #pragma omp simd
-                    for (int lane = 0; lane < RhoTile; ++lane) {
-                        double w_base = W_ARR[lane] * ab.base_pref;
-                        w_mR[lane] = w_base * mR[lane];
-                        w_mI[lane] = w_base * mI[lane];
+                    KappaFastZ_ExecuteTapeTile(rho1, Dj1, Dl1_max, rho2, Dj2, Dl2_max, rho_tile, npt, job.Dk12, DmaxJ12_global, ws12, tape12);
+
+                    if (!same_pair) KappaFastZ_ExecuteTapeTile(rho3, Dj3, Dl3_max, rho4, Dj4, Dl4_max, rho_tile, npt, job.Dk12, DmaxJ34_global, ws34, tape34);
+
+                    alignas(64) double mF[RhoTile]{};
+                    const double* __restrict f12_min = ws12.cell_R(min12_idx);
+                    const double* __restrict f34_min = ws34.cell_R(min34_idx);
+#pragma omp simd
+                    for (int lane = 0; lane < npt; ++lane) {
+                        mF[lane] = W_ARR[lane] * f12_min[lane] * f34_min[lane];
                     }
-                    
-                    for (size_t i = 0; i < ab.t12.size(); ++i) {
-                        const HalfTaskZ& t12 = ab.t12[i];
-                        const double* r12 = ws12.cell_R(t12.dp_idx);
-                        const double* i12 = ws12.cell_I(t12.dp_idx);
-                        const double f12 = t12.fact;
-                        
-                        switch (t12.dsum & 3) {
-                            case 0:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] =  r12[lane] * f12; pre_t12_buffer[i].I[lane] = -i12[lane] * f12; }
-                                break;
-                            case 1:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] =  i12[lane] * f12; pre_t12_buffer[i].I[lane] =  r12[lane] * f12; }
-                                break;
-                            case 2:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] = -r12[lane] * f12; pre_t12_buffer[i].I[lane] =  i12[lane] * f12; }
-                                break;
-                            default:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) { pre_t12_buffer[i].R[lane] = -i12[lane] * f12; pre_t12_buffer[i].I[lane] = -r12[lane] * f12; }
-                                break;
+
+                    for (const auto* task : job.harvest) {
+                        const ABTaskZ_Rank4& ab = *task;
+                        alignas(64) double w_mF[RhoTile]{};
+#pragma omp simd
+                        for (int lane = 0; lane < npt; ++lane) {
+                            w_mF[lane] = ab.base_pref * mF[lane];
                         }
-                    }
-                    
-                    alignas(64) double P_R[RhoTile];
-                    alignas(64) double P_I[RhoTile];
-                    
-                    for (const HalfTaskZ& t34 : ab.t34) {
-                        const double* __restrict r34 = ws34.cell_R(t34.dp_idx);
-                        const double* __restrict i34 = ws34.cell_I(t34.dp_idx);
-                        const double f34 = t34.fact;
-                        
-                        switch (t34.dsum & 3) {
-                            case 0:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) {
-                                    double wfR = w_mR[lane] * f34, wfI = w_mI[lane] * f34;
-                                    P_R[lane] = r34[lane] * wfR - i34[lane] * wfI;
-                                    P_I[lane] = r34[lane] * wfI + i34[lane] * wfR;
-                                } break;
-                            case 1:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) {
-                                    double wfR = w_mR[lane] * f34, wfI = w_mI[lane] * f34;
-                                    P_R[lane] = i34[lane] * wfR + r34[lane] * wfI;
-                                    P_I[lane] = i34[lane] * wfI - r34[lane] * wfR;
-                                } break;
-                            case 2:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) {
-                                    double n_wfR = -w_mR[lane] * f34, n_wfI = -w_mI[lane] * f34;
-                                    P_R[lane] = r34[lane] * n_wfR - i34[lane] * n_wfI;
-                                    P_I[lane] = r34[lane] * n_wfI + i34[lane] * n_wfR;
-                                } break;
-                            default:
-                                #pragma omp simd
-                                for (int lane = 0; lane < RhoTile; ++lane) {
-                                    double wfR = w_mR[lane] * f34, wfI = w_mI[lane] * f34;
-                                    P_R[lane] = -i34[lane] * wfR - r34[lane] * wfI;
-                                    P_I[lane] = -i34[lane] * wfI + r34[lane] * wfR;
-                                } break;
-                        }
-                        
-                        const std::size_t out_base34 = ab.flat_out_base + t34.flat_offset;
-                        
-                        for (size_t i = 0; i < ab.t12.size(); ++i) {
-                            double sum = 0.0;
-                            #pragma omp simd reduction(+:sum)
-                            for (int lane = 0; lane < RhoTile; ++lane) {
-                                sum += P_R[lane] * pre_t12_buffer[i].R[lane] + P_I[lane] * pre_t12_buffer[i].I[lane];
+
+                        for (std::size_t i = 0; i < ab.t12.size(); ++i) {
+                            const HalfTaskZ& t12 = ab.t12[i];
+                            const double* __restrict f12 = ws12.cell_R(t12.dp_idx);
+                            const double fact12 = t12.fact;
+#pragma omp simd
+                            for (int lane = 0; lane < npt; ++lane) {
+                                pre_t12_buffer[i].F[lane] = fact12 * f12[lane];
                             }
-                            
-                            if (sum != 0.0) {
+                        }
+
+                        alignas(64) double P_F[RhoTile]{};
+                        for (const HalfTaskZ& t34 : ab.t34) {
+                            const double* __restrict f34 = ws34.cell_R(t34.dp_idx);
+                            const double fact34 = t34.fact;
+#pragma omp simd
+                            for (int lane = 0; lane < npt; ++lane) {
+                                P_F[lane] = f34[lane] * (w_mF[lane] * fact34);
+                            }
+                            const std::size_t out_base34 = ab.flat_out_base + t34.flat_offset;
+                            for (std::size_t i = 0; i < ab.t12.size(); ++i) {
+                                double sum = 0.0;
+#pragma omp simd reduction(+:sum)
+                                for (int lane = 0; lane < npt; ++lane) {
+                                    sum += P_F[lane] * pre_t12_buffer[i].F[lane];
+                                }
                                 thread_local_dst[out_base34 + ab.t12[i].flat_offset] += sum;
                             }
                         }
                     }
                 }
-
-                #if B4_ENABLE_TIMING
-                const double t3 = omp_get_wtime();
-                ThreadTimingZ& tm = timings[tid];
-                tm.kappa12_seconds += t1 - t0;
-                tm.kappa34_seconds += t2 - t1;
-                tm.contract_seconds += t3 - t2;
-                tm.tiles += 1;
-                #endif
-            } 
+            } catch (...) { failure.capture(); }
         }
-
-        // Phase 3: Final Merge
-        #pragma omp critical
-        {
-            const double* __restrict local_ptr = thread_local_dst.data();
-            #pragma omp simd
-            for (std::size_t i = 0; i < out_size; ++i) {
-                dst[i] += local_ptr[i];
+        if (nthreads != 1 && !failure.failed.load()) {
+            #pragma omp critical(b4_rank4_merge)
+            {
+                #pragma omp simd
+                for (std::size_t i = 0; i < out_size; ++i)
+                    dst[i] += thread_local_dst[i];
             }
         }
     }
-    
-    #if B4_ENABLE_TIMING
-    double sum_kappa12 = 0.0, sum_kappa34 = 0.0, sum_contract = 0.0;
-    double max_kappa12 = 0.0, max_kappa34 = 0.0, max_contract = 0.0;
-    std::uint64_t total_tiles = 0;
 
-    for (const ThreadTimingZ& tm : timings) {
-        sum_kappa12 += tm.kappa12_seconds; sum_kappa34 += tm.kappa34_seconds; sum_contract += tm.contract_seconds;
-        max_kappa12 = std::max(max_kappa12, tm.kappa12_seconds); max_kappa34 = std::max(max_kappa34, tm.kappa34_seconds); max_contract = std::max(max_contract, tm.contract_seconds);
-        total_tiles += tm.tiles;
-    }
+    failure.check();
+    b4block::check_output({dst, out_size});
 
-    std::cerr
-        << "---[Rank4 detailed profile - FixedIdx " << FixedIdx << "] ---\n"
-        << "  tiles:              " << total_tiles << "\n"
-        << "  kappa12 CPU-sec:    " << sum_kappa12 << " | max-thread-sec: " << max_kappa12 << "\n"
-        << "  kappa34 CPU-sec:    " << sum_kappa34 << " | max-thread-sec: " << max_kappa34 << "\n"
-        << "  contraction CPU-sec:" << sum_contract << " | max-thread-sec: " << max_contract << "\n\n";
-    #endif
 }
 
 template <int FixedIdx>
@@ -5383,6 +4840,3 @@ inline void fill_rank4_tensors_coherent_contraction_native(
         prescription,
         rho_tile);
 }
-
-
-#undef B4_NOINLINE

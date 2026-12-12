@@ -63,7 +63,7 @@ void validate_full_tensor_inputs(
     Backend backend);
 
 // Return the largest lifted doubled spin after the corresponding public-input
-// validator has succeeded. This is the required upper index of LogFactTable.
+// validator has succeeded. LogFactTable derives its extent from this spin.
 [[nodiscard]] int log_factorial_maximum(
     const Spins& spins,
     std::size_t Dl);
