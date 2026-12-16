@@ -674,6 +674,21 @@ struct ThreadWorkspaceZ {
 // TILED WORKSPACE USED DURING EXECUTION
 // ----------------------------------------------------------------------------
 
+// Weights use the physical target spin, never the center of the stencil.
+// A representation minimum has no incoming branch on that axis.
+inline double b4_energy_weight(double t, double nu, double rho) noexcept
+{
+    if (t <= nu) return 0.0;
+    const double t2 = t * t;
+    return ((t2 - nu * nu) / (t2 * (2.0 * t + 1.0))) * (t2 + rho * rho);
+}
+
+#if defined(SL2CFOAMXX_ENERGY_WEIGHTS) && SL2CFOAMXX_ENERGY_WEIGHTS
+inline constexpr bool b4_use_energy_weights = true;
+#else
+inline constexpr bool b4_use_energy_weights = false;
+#endif
+
 template <int RhoTile>
 struct ThreadWorkspaceTileZ {
     static_assert(RhoTile == 4 || RhoTile == 8 || RhoTile == 16);
@@ -687,6 +702,7 @@ struct ThreadWorkspaceTileZ {
     b4utils::AlignedBuffer<double> rho_sq_nrjj;
     b4utils::AlignedBuffer<double> rho_inv_sq_nrjj;
     b4utils::AlignedBuffer<double> rho_sq_nrj_inv;
+    b4utils::AlignedBuffer<double> rho_energy; // empty in the original scheme
 
     int stride1 = 0;
     int stride2 = 0;
@@ -729,6 +745,7 @@ struct ThreadWorkspaceTileZ {
         rho_sq_nrjj.resize_discard(count);
         rho_inv_sq_nrjj.resize_discard(count);
         rho_sq_nrj_inv.resize_discard(count);
+        if constexpr (b4_use_energy_weights) rho_energy.resize_discard(count);
     }
 
     inline int get_idx(int DJ1, int DJ2, int DJ) const noexcept {
@@ -761,10 +778,24 @@ struct FusedOpZ {
 };
 static_assert(sizeof(FusedOpZ) == 128);
 
+// Two external weights are shared by all coupled spins in a run. Keep
+// them out of the 128-byte operation and the spectral lane loop.
+struct ExternalWeightsZ {
+#if defined(SL2CFOAMXX_ENERGY_WEIGHTS) && SL2CFOAMXX_ENERGY_WEIGHTS
+    double first, second;
+#else
+    // Preserve the original chunk layout in gain-weighted builds.
+    constexpr ExternalWeightsZ(double = 0.0, double = 0.0) noexcept {}
+    static constexpr double first = 0.0, second = 0.0;
+#endif
+    bool operator==(const ExternalWeightsZ&) const = default;
+};
+
 struct TapeChunkZ {
     uint8_t kind;
     uint32_t begin;
     uint32_t end;
+    [[no_unique_address]] ExternalWeightsZ weights{};
 };
 
 struct KappaTapeZ {
@@ -797,10 +828,11 @@ struct KappaTapeZ {
         op.c[branch][4] = -t4C;
     }
 
-    inline void append(FusedOpZ&& op) {
-        for (const auto& branch : op.c) {
-            for (double coefficient : branch) {
-                max_coefficient = std::max(max_coefficient, std::abs(coefficient));
+    inline void append(FusedOpZ&& op, ExternalWeightsZ weights) {
+        if constexpr (!b4_use_energy_weights) {
+            for (const auto& branch : op.c) {
+                for (double coefficient : branch)
+                    max_coefficient = std::max(max_coefficient, std::abs(coefficient));
             }
         }
         const uint8_t mask = op.mask;
@@ -808,10 +840,11 @@ struct KappaTapeZ {
         const uint32_t pos = static_cast<uint32_t>(bucket.size());
         bucket.push_back(std::move(op));
         if (!chunks.empty() && chunks.back().kind == mask &&
-            chunks.back().end == pos) {
+            chunks.back().end == pos &&
+            (!b4_use_energy_weights || chunks.back().weights == weights)) {
             chunks.back().end = pos + 1;
         } else {
-            chunks.push_back(TapeChunkZ{mask, pos, pos + 1});
+            chunks.push_back(TapeChunkZ{mask, pos, pos + 1, weights});
         }
     }
 
@@ -1021,6 +1054,11 @@ struct KappaTapeZ {
                     ((DJ2 == 0) ? 0.0 : (nu2 * rho2) / J2) -
                     ((DJ1 == 0) ? 0.0 : (nu1 * rho1) / J1);
 
+                ExternalWeightsZ weights{};
+                if constexpr (b4_use_energy_weights) {
+                    weights = {b4_energy_weight(J1, nu1, rho1),
+                               b4_energy_weight(J2, nu2, rho2)};
+                }
                 for (int DJ = start_DJ; DJ <= std::min(DmaxJ, DJ1 + DJ2); DJ += 2) {
                     const int idx3 =
                         (DJ - ws.DJ_min) / 2 + 2;
@@ -1130,7 +1168,7 @@ struct KappaTapeZ {
                             );
                         }
                     }
-                    if (op.mask != 0) append(std::move(op));
+                    if (op.mask != 0) append(std::move(op), weights);
                 }
 
             }
@@ -1173,7 +1211,7 @@ inline double fused_consensus_scaled(double v1, double v2, double v3,
 
 template <int RhoTile, unsigned Mask, bool FullTile, bool ScaleWeights>
 inline void execute_fused_tile_impl(
-    const std::vector<FusedOpZ>& ops, uint32_t begin, uint32_t end,
+    const std::vector<FusedOpZ>& ops, const TapeChunkZ& chunk,
     const double* __restrict rho, int npt,
     ThreadWorkspaceTileZ<RhoTile>& ws,
     const double* __restrict sq_table,
@@ -1188,7 +1226,7 @@ inline void execute_fused_tile_impl(
     double* __restrict data = ws.z.data();
     const int s1 = ws.stride1;
     const int s2 = ws.stride2;
-    for (uint32_t i = begin; i < end; ++i) {
+    for (uint32_t i = chunk.begin; i < chunk.end; ++i) {
         const FusedOpZ& op = ops[i];
         const uint32_t ic = op.ic;
         const auto cell = [&](uint32_t idx) {
@@ -1227,6 +1265,11 @@ inline void execute_fused_tile_impl(
         const double c32 = op.c[2][2];
         const double c33 = op.c[2][3];
         const double c34 = op.c[2][4];
+        const double w1 = use1 ? chunk.weights.first : 0.0;
+        const double w2 = use2 ? chunk.weights.second : 0.0;
+        const double* w3 = nullptr;
+        if constexpr (b4_use_energy_weights && use3 && count > 1)
+            w3 = ws.rho_energy.aligned_data() + qo;
         const double g1 = std::abs(c13) + std::abs(c14);
         const double g2 = std::abs(c23) + std::abs(c24);
         const double g3 = std::abs(c33) + std::abs(c34);
@@ -1243,7 +1286,7 @@ inline void execute_fused_tile_impl(
                 const double a = c10 * r + c11;
                 const double b = c12 * sq[lane];
                 v1 = a * p1[lane] + b * f13 + c13 * p11[lane] + c14 * f12;
-                if constexpr (count > 1) {
+                if constexpr (!b4_use_energy_weights && count > 1) {
                     a1 = std::abs(a) + std::abs(b) + g1;
                 }
             }
@@ -1251,7 +1294,7 @@ inline void execute_fused_tile_impl(
                 const double a = c20 * r + c21;
                 const double b = c22 * sq[lane];
                 v2 = a * p2[lane] + b * f23 + c23 * f12 + c24 * p22[lane];
-                if constexpr (count > 1) {
+                if constexpr (!b4_use_energy_weights && count > 1) {
                     a2 = std::abs(a) + std::abs(b) + g2;
                 }
             }
@@ -1260,12 +1303,18 @@ inline void execute_fused_tile_impl(
                 const double a = (c30 * r + c31) * ii;
                 const double b = c32 * sqinv[lane];
                 v3 = a * p3[lane] + b * p33[lane] + (c33 * f13 + c34 * f23) * ii;
-                if constexpr (count > 1) {
+                if constexpr (!b4_use_energy_weights && count > 1) {
                     a3 = std::abs(a) + std::abs(b) + g3 * ii;
                 }
             }
             if constexpr (count == 1) {
                 out[lane] = v1 + v2 + v3;
+            } else if constexpr (b4_use_energy_weights) {
+                // Inactive branches have zero weight, even on a triangle wall.
+                // Normalize before multiplying the signed predictions.
+                const double w = use3 ? w3[lane] : 0.0;
+                const double norm = 1.0 / (w1 + w2 + w);
+                out[lane] = (w1 * norm) * v1 + (w2 * norm) * v2 + (w * norm) * v3;
             } else if constexpr (ScaleWeights) {
                 out[lane] = fused_consensus_scaled<Mask>(v1, v2, v3, a1, a2, a3);
             } else {
@@ -1296,21 +1345,21 @@ inline void execute_fused_tile_impl(
 // ----------------------------------------------------------------------------
 template <int RhoTile, unsigned Mask>
 inline void execute_fused_tile(
-    const std::vector<FusedOpZ>& ops, uint32_t begin, uint32_t end,
+    const std::vector<FusedOpZ>& ops, const TapeChunkZ& chunk,
     const double* __restrict rho, int npt,
     ThreadWorkspaceTileZ<RhoTile>& ws,
     const double* __restrict sq, const double* __restrict inv,
     const double* __restrict sqinv, bool scale_weights = false)
 {
-    if (scale_weights) {
+    if (!b4_use_energy_weights && scale_weights) {
         execute_fused_tile_impl<RhoTile, Mask, false, true>(
-            ops, begin, end, rho, npt, ws, sq, inv, sqinv);
+            ops, chunk, rho, npt, ws, sq, inv, sqinv);
     } else if (npt == RhoTile) {
         execute_fused_tile_impl<RhoTile, Mask, true, false>(
-            ops, begin, end, rho, npt, ws, sq, inv, sqinv);
+            ops, chunk, rho, npt, ws, sq, inv, sqinv);
     } else {
         execute_fused_tile_impl<RhoTile, Mask, false, false>(
-            ops, begin, end, rho, npt, ws, sq, inv, sqinv);
+            ops, chunk, rho, npt, ws, sq, inv, sqinv);
     }
 }
 
@@ -1781,6 +1830,8 @@ inline void KappaFastZ_ExecuteTapeTile(
             A[lane] = q;
             B[lane] = inv;
             Cc[lane] = previous[lane] * inv;
+            if constexpr (b4_use_energy_weights)
+                ws.rho_energy.aligned_data()[qo + lane] = b4_energy_weight(J, nu, rho);
         }
     }
 
@@ -1790,16 +1841,18 @@ inline void KappaFastZ_ExecuteTapeTile(
     // pairwise denominator product below 1e264. Screen once per tile, keeping
     // the common SIMD loop entirely branchless. Normalize weights before
     // multiplying predictions to avoid needless large numerator products.
-    bool scale_weights = !(tape.max_coefficient <= 1.0e30);
-    for (int lane = 0; lane < npt; ++lane) {
-        scale_weights |= !(std::abs(rho_vec[lane]) <= 1.0e30);
+    bool scale_weights = false;
+    if constexpr (!b4_use_energy_weights) {
+        scale_weights = !(tape.max_coefficient <= 1.0e30);
+        for (int lane = 0; lane < npt; ++lane)
+            scale_weights |= !(std::abs(rho_vec[lane]) <= 1.0e30);
     }
 
     for (const TapeChunkZ& ch : tape.chunks) {
         switch (ch.kind) {
 #define B4_FUSED_CASE(MASK) \
         case MASK: execute_fused_tile<RhoTile, MASK>(tape.ops[MASK], \
-            ch.begin, ch.end, rho_vec, npt, ws, RHO_sqNRJJ, \
+            ch, rho_vec, npt, ws, RHO_sqNRJJ, \
             RHO_inv_sqNRJJ, RHO_sqNRJ_inv, scale_weights); break
         B4_FUSED_CASE(1); B4_FUSED_CASE(2); B4_FUSED_CASE(3);
         B4_FUSED_CASE(4); B4_FUSED_CASE(5); B4_FUSED_CASE(6);

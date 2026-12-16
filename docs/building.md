@@ -140,11 +140,20 @@ These are defaults for a fresh build directory. Pass overrides as
 | --- | --- | --- |
 | `ENABLE_CUDA` | `OFF` | Build the coherent/full-tensor GPU backends. |
 | `ENABLE_NATIVE_ARCH` | `ON` | Optimize host code for the build machine's CPU. |
+| `SL2CFOAMXX_ENERGY_WEIGHTS` | `OFF` | Enable experimental energy weighting in the host booster recurrence. |
 | `ENABLE_FAST_MATH` | `ON` | CUDA fast math only; host code keeps normal floating-point semantics. |
 | `SL2CFOAMXX_BUILD_PYTHON` | `OFF` | Build the Python wrapper and fetch pinned nanobind. |
 | `SL2CFOAMXX_BUILD_JULIA` | `OFF` | Build the Julia wrapper using the built-in C interface; no CxxWrap dependency. |
 | `SL2CFOAMXX_BUILD_MATHEMATICA` | `OFF` | Build the LibraryLink wrapper using the installed Wolfram SDK. |
 | `BUILD_TESTING` | `OFF` | Build/register public API integration tests; enabled wrappers add their integration tests. |
+
+With `-DSL2CFOAMXX_ENERGY_WEIGHTS=ON`, each active raising branch at
+physical target spin $t$ receives weight
+$W=(t^2-\nu^2)(t^2+\rho^2)/(t^2(2t+1))$.
+Weights are normalized across the available predictions at the target.
+Single-branch and protected boundary steps are unchanged. The default uses
+the original local-gain rule. Use separate tensor directories when comparing
+builds, since existing tensor filenames do not encode the weighting rule.
 
 `ENABLE_NATIVE_ARCH=ON` adds `-march=native` to host C++ compilation. It may
 improve CPU performance by using the build machine's instruction set, but the

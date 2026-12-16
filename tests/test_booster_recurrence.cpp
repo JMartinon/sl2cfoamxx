@@ -7,8 +7,60 @@
 #include <cmath>
 #include <iostream>
 
+// Make the three predictions distinct so the test detects a disabled weight,
+// a missing branch mask or a spectral weight shared between lanes.
+template <unsigned Mask>
+static bool test_consensus(int npt)
+{
+    ThreadWorkspaceTileZ<4> ws;
+    ws.init_dims(0, 0, 0);
+    ws.resize(3, 3, 3);
+    ws.resize_rho_lookups(4);
+    const int ic = ws.get_idx(4, 4, 4);
+    FusedOpZ op{};
+    op.ic = ic;
+    op.dj = 4;
+    op.mask = Mask;
+    for (auto& branch : op.c) branch[1] = 1.0;
+    const TapeChunkZ chunk{Mask, 0, 1, {2.0, 3.0}};
+    double rho[4]{}, sq[20]{}, inv[20]{}, sqinv[20]{};
+    for (int l = 0; l < 4; ++l) {
+        ws.cell_R(ic - ws.stride1)[l] = 2.0;
+        ws.cell_R(ic - ws.stride2)[l] = -3.0;
+        ws.cell_R(ic - 1)[l] = 7.0;
+        ws.cell_R(ic)[l] = 42.0;
+        inv[16 + l] = 1.0;
+        if constexpr (b4_use_energy_weights)
+            ws.rho_energy.aligned_data()[16 + l] = 4.0 + l;
+    }
+    execute_fused_tile<4, Mask>({op}, chunk, rho, npt, ws, sq, inv, sqinv);
+    for (int l = 0; l < 4; ++l) {
+        // Unit local gains give equal weights in the original rule.
+        const double a = (Mask & 1) ? (b4_use_energy_weights ? 2.0 : 1.0) : 0.0;
+        const double b = (Mask & 2) ? (b4_use_energy_weights ? 3.0 : 1.0) : 0.0;
+        const double c = (Mask & 4) ? (b4_use_energy_weights ? 4.0 + l : 1.0) : 0.0;
+        const double expected = l < npt ? (2*a - 3*b + 7*c)/(a + b + c) : 42.0;
+        if (!(std::abs(ws.cell_R(ic)[l] - expected) < 3e-15)) return false;
+    }
+    return true;
+}
+
 int main()
 {
+    if (b4_energy_weight(0.0, 0.0, 0.0) != 0.0 ||
+        b4_energy_weight(0.5, 0.5, 2.0) != 0.0 ||
+        !(std::abs(b4_energy_weight(1.5, 0.5, -2.0) - 25.0/18.0) < 5e-16))
+        return 1;
+    for (int n : {3, 4}) {
+        if (!test_consensus<1>(n) || !test_consensus<2>(n) ||
+            !test_consensus<3>(n) || !test_consensus<4>(n) ||
+            !test_consensus<5>(n) || !test_consensus<6>(n) ||
+            !test_consensus<7>(n)) {
+            std::cerr << "Unexpected recurrence consensus for tile length " << n << '\n';
+            return 1;
+        }
+    }
+
     // Doubled boundary spins and intertwiner channels; physical lift offsets.
     // The independent rapidity integral gives the same signed coefficient at
     // two quadrature densities. The old first-leg route gives +3.52e-4.
