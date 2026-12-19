@@ -210,11 +210,11 @@ struct PackedAmplitudeXSlabOptions {
     // representation could set this to false.
     bool include_slab_sj_metadata = true;
 
-    // The current q-local contraction builds and reuses T1/T3 per x-slice.
-    bool reuse_T1T3_per_x = true;
+    // The current q-local contraction builds and reuses T1/T2 per x-slice.
+    bool reuse_T1T2_per_x = true;
 
-    // Dense upper bound for T1/T3 per x.  Conservative and cheap.
-    bool dense_T1T3_estimate = true;
+    // Dense upper bound for T1/T2 per x.  Conservative and cheap.
+    bool dense_T1T2_estimate = true;
 
     // If zero, estimate a small per-thread q-local scratch reserve.
     std::uint64_t qlocal_thread_scratch_bytes = 0;
@@ -232,7 +232,7 @@ struct PackedAmplitudeXCost {
     std::size_t ix = 0;
     std::uint64_t sj_payload_bytes = 0;
     std::uint64_t sj_metadata_bytes = 0;
-    std::uint64_t T1T3_bytes = 0;
+    std::uint64_t T1T2_bytes = 0;
 };
 
 struct PackedAmplitudeXSlab {
@@ -241,7 +241,7 @@ struct PackedAmplitudeXSlab {
 
     std::uint64_t sj_payload_bytes = 0;
     std::uint64_t sj_metadata_bytes = 0;
-    std::uint64_t T1T3_bytes = 0;
+    std::uint64_t T1T2_bytes = 0;
     std::uint64_t estimated_variable_bytes = 0;
     std::uint64_t estimated_peak_bytes = 0;
 
@@ -341,7 +341,7 @@ struct PackedAmplitudeXSlabPlan {
 
         os << "\nSlabs:\n";
         os << "  #     ix range        X     sj payload     sj meta"
-              "       T1/T3       variable      peak      fits\n";
+              "       T1/T2       variable      peak      fits\n";
 
         for (std::size_t i = 0; i < slabs.size(); ++i) {
             const PackedAmplitudeXSlab& s = slabs[i];
@@ -355,7 +355,7 @@ struct PackedAmplitudeXSlabPlan {
                << "   " << std::setw(10)
                << static_cast<double>(s.sj_metadata_bytes) / static_cast<double>(GiB)
                << "   " << std::setw(10)
-               << static_cast<double>(s.T1T3_bytes) / static_cast<double>(GiB)
+               << static_cast<double>(s.T1T2_bytes) / static_cast<double>(GiB)
                << "   " << std::setw(10)
                << static_cast<double>(s.estimated_variable_bytes) / static_cast<double>(GiB)
                << "   " << std::setw(10)
@@ -378,7 +378,7 @@ inline bool is_single_full_xslab_plan(const PackedAmplitudeXSlabPlan& plan,
 inline std::uint64_t xslab_default_qlocal_thread_scratch_bytes(
     const AmplitudeInputSupportPlan_HalfSjC& support);
 
-std::uint64_t xslab_dense_T1T3_bytes_per_x(
+std::uint64_t xslab_dense_T1T2_bytes_per_x(
     const AmplitudeInputSupportPlan_HalfSjC& support);
 
 
@@ -417,14 +417,14 @@ inline std::uint64_t xslab_default_qlocal_thread_scratch_bytes(
                              xslab_sat_mul_u64(nthreads, per_thread));
 }
 
-std::uint64_t xslab_dense_T1T3_bytes_per_x(
+std::uint64_t xslab_dense_T1T2_bytes_per_x(
     const AmplitudeInputSupportPlan_HalfSjC& support);
 
 PackedAmplitudeXCost estimate_amplitude_x_cost_from_global_support(
     const AmplitudeInputSupportPlan_HalfSjC& support,
     std::size_t ix,
     bool include_slab_sj_metadata,
-    bool dense_T1T3_estimate);
+    bool dense_T1T2_estimate);
 
 // ----------------------------------------------------------------------------
 // Cost planning from static/global support without global sjX metadata.
@@ -435,7 +435,7 @@ inline PackedAmplitudeXCost estimate_amplitude_x_cost_from_generated_support(
     const B4Spins& spins,
     std::size_t ix,
     bool include_slab_sj_metadata,
-    bool dense_T1T3_estimate)
+    bool dense_T1T2_estimate)
 {
     const std::size_t X = static_support.channels.xvals.size();
     if (ix >= X) {
@@ -449,7 +449,7 @@ inline PackedAmplitudeXCost estimate_amplitude_x_cost_from_generated_support(
         one_x_support,
         0,
         include_slab_sj_metadata,
-        dense_T1T3_estimate);
+        dense_T1T2_estimate);
     c.ix = ix;
     return c;
 }
@@ -466,7 +466,7 @@ PackedAmplitudeXSlabPlan choose_packed_amplitude_x_slabs_from_memory_generated_s
 
 struct PackedAmplitudeXSlabRunOptions {
     PackedAmplitudeXSlabOptions planner;
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight;
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1;
     PackedContractionOptions contraction_options = {};
 
     bool require_all_slabs_fit = true;
@@ -623,7 +623,7 @@ struct PackedAmplitudeSupportFullXBypassEstimate {
     std::uint64_t fixed_bytes = 0;
     std::uint64_t dense_sj_payload_upper_bound_bytes = 0;
     std::uint64_t sj_metadata_upper_bound_bytes = 0;
-    std::uint64_t T1T3_bytes = 0;
+    std::uint64_t T1T2_bytes = 0;
     std::uint64_t estimated_variable_bytes = 0;
     std::uint64_t estimated_peak_bytes = 0;
     bool fits = false;

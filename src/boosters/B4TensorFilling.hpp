@@ -2923,10 +2923,6 @@ void harvest_b4_rank4(
         out_tensor, ell0, reduce_exchange12_harvest, prescription);
 }
 
-// Symmetry-aware replacement snippets for B4TensorFilling.hpp
-// Insert the helper functions above fill_rank4_tensors_offset / fill_rank5_tensors_offset,
-// then replace those two fill_*_offset functions and their wrappers with the versions below.
-
 // -----------------------------------------------------------------------------
 // Booster symmetry copy helpers
 // -----------------------------------------------------------------------------
@@ -3541,10 +3537,10 @@ inline void fill_rank4_tensors_offset(
     double gamma,
     const std::vector<double>& LF,
     const AmplitudeChannels& ch,
-    Tensor<double, 4>& T1,
-    Tensor<double, 4>& T2,
-    Tensor<double, 4>& T3,
-    Tensor<double, 4>& T4,
+    Tensor<double, 4>& B2,
+    Tensor<double, 4>& B3,
+    Tensor<double, 4>& B4,
+    Tensor<double, 4>& B5,
     sl2cfoamxx::SimplicityConstraint prescription =
         sl2cfoamxx::SimplicityConstraint::gamma_j,
     std::uint32_t rho_tile = 0)
@@ -3563,7 +3559,7 @@ inline void fill_rank4_tensors_offset(
         Dim_lsLocal,
         ch.i[1], ch.k2,
         gamma, LF,
-        T1,
+        B2,
         ell0Local,
         reduce_B2_exchange12,
         prescription,
@@ -3574,7 +3570,7 @@ inline void fill_rank4_tensors_offset(
         const int Dl23_base = s.Dj23 + 2 * static_cast<int>(ell0[0]);
         const int Dl24_base = s.Dj24 + 2 * static_cast<int>(ell0[1]);
         complete_rank4_exchange12_lower_from_upper(
-            T1,
+            B2,
             s.Dj23, s.Dj24,
             Dl23_base, Dl24_base,
             ch.i[1], ch.k2
@@ -3592,7 +3588,7 @@ inline void fill_rank4_tensors_offset(
     if (make_B3_from_B2) {
         const int Dl25_base = s.Dj25 + 2 * static_cast<int>(ell0[2]);
         copy_rank4_exchange34_same_axes_to_dst(
-            T1, T2,
+            B2, B3,
             s.Dj25, s.Dj12,
             Dl25_base,
             s.Dj12,
@@ -3606,7 +3602,7 @@ inline void fill_rank4_tensors_offset(
             Dim_lsLocal,
             ch.i[2], ch.k3,
             gamma, LF,
-            T2,
+            B3,
             ell0Local,
             false,
             prescription,
@@ -3616,7 +3612,7 @@ inline void fill_rank4_tensors_offset(
 
     // B4: exchange pairs (12)<->(34) of B2, if allowed.
     if (make_B4_from_B2) {
-        copy_rank4_pair_exchange_120_to_dst(T1, T3, ch.i[1], ch.k2);
+        copy_rank4_pair_exchange_120_to_dst(B2, B4, ch.i[1], ch.k2);
     } else {
         Dim_lsLocal = {Dim_ls[5], Dim_ls[1], Dim_ls[3]};
         ell0Local   = {ell0[5],   ell0[1],   ell0[3]};
@@ -3625,7 +3621,7 @@ inline void fill_rank4_tensors_offset(
             Dim_lsLocal,
             ch.i[3], ch.k4,
             gamma, LF,
-            T3,
+            B4,
             ell0Local,
             false,
             prescription,
@@ -3636,7 +3632,7 @@ inline void fill_rank4_tensors_offset(
     // B5: exchange pairs (12)<->(34) of B3, if allowed.
     // If B3 was derived from B2, this still avoids the B5 harvest.
     if (make_B5_from_B3) {
-        copy_rank4_pair_exchange_120_to_dst(T2, T4, ch.i[2], ch.k3);
+        copy_rank4_pair_exchange_120_to_dst(B3, B5, ch.i[2], ch.k3);
     } else {
         Dim_lsLocal = {Dim_ls[2], Dim_ls[4], Dim_ls[5]};
         ell0Local   = {ell0[2],   ell0[4],   ell0[5]};
@@ -3645,7 +3641,7 @@ inline void fill_rank4_tensors_offset(
             Dim_lsLocal,
             ch.i[4], ch.k5,
             gamma, LF,
-            T4,
+            B5,
             ell0Local,
             false,
             prescription,
@@ -3661,10 +3657,10 @@ inline void fill_rank4_tensors(
     double gamma,
     const std::vector<double>& LF,
     const AmplitudeChannels& ch,
-    Tensor<double, 4>& T1,
-    Tensor<double, 4>& T2,
-    Tensor<double, 4>& T3,
-    Tensor<double, 4>& T4,
+    Tensor<double, 4>& B2,
+    Tensor<double, 4>& B3,
+    Tensor<double, 4>& B4,
+    Tensor<double, 4>& B5,
     sl2cfoamxx::SimplicityConstraint prescription =
         sl2cfoamxx::SimplicityConstraint::gamma_j,
     std::uint32_t rho_tile = 0)
@@ -3672,7 +3668,7 @@ inline void fill_rank4_tensors(
     fill_rank4_tensors_offset(
         s, Dim_ls, {0,0,0,0,0,0},
         gamma, LF, ch,
-        T1, T2, T3, T4,
+        B2, B3, B4, B5,
         prescription,
         rho_tile
     );
@@ -3689,10 +3685,10 @@ inline void fill_rank5_tensors_offset(
     double gamma,
     const std::vector<double>& LF,
     const FullTensorChannels& ch,
-    Tensor<double, 5>& T1,
-    Tensor<double, 5>& T2,
-    Tensor<double, 5>& T3,
-    Tensor<double, 5>& T4,
+    Tensor<double, 5>& B2,
+    Tensor<double, 5>& B3,
+    Tensor<double, 5>& B4,
+    Tensor<double, 5>& B5,
     sl2cfoamxx::SimplicityConstraint prescription =
         sl2cfoamxx::SimplicityConstraint::gamma_j,
     std::uint32_t rho_tile = 0)
@@ -3711,7 +3707,7 @@ inline void fill_rank5_tensors_offset(
         Dim_lsLocal,
         ch.i2, ch.k2,
         gamma, LF,
-        T1,
+        B2,
         ell0Local,
         reduce_B2_exchange12,
         prescription,
@@ -3722,7 +3718,7 @@ inline void fill_rank5_tensors_offset(
         const int Dl23_base = s.Dj23 + 2 * static_cast<int>(ell0[0]);
         const int Dl24_base = s.Dj24 + 2 * static_cast<int>(ell0[1]);
         complete_rank5_exchange12_lower_from_upper(
-            T1,
+            B2,
             s.Dj23, s.Dj24,
             Dl23_base, Dl24_base,
             ch.i2, ch.k2
@@ -3740,7 +3736,7 @@ inline void fill_rank5_tensors_offset(
     if (make_B3_from_B2) {
         const int Dl25_base = s.Dj25 + 2 * static_cast<int>(ell0[2]);
         copy_rank5_exchange34_same_axes_to_dst(
-            T1, T2,
+            B2, B3,
             s.Dj25, s.Dj12,
             Dl25_base,
             s.Dj12,
@@ -3754,7 +3750,7 @@ inline void fill_rank5_tensors_offset(
             Dim_lsLocal,
             ch.i3, ch.k3,
             gamma, LF,
-            T2,
+            B3,
             ell0Local,
             false,
             prescription,
@@ -3764,7 +3760,7 @@ inline void fill_rank5_tensors_offset(
 
     // B4: exchange pairs (12)<->(34) of B2, if allowed.
     if (make_B4_from_B2) {
-        copy_rank5_pair_exchange_120_to_dst(T1, T3, ch.i2, ch.k2);
+        copy_rank5_pair_exchange_120_to_dst(B2, B4, ch.i2, ch.k2);
     } else {
         Dim_lsLocal = {Dim_ls[5], Dim_ls[1], Dim_ls[3]};
         ell0Local   = {ell0[5],   ell0[1],   ell0[3]};
@@ -3773,7 +3769,7 @@ inline void fill_rank5_tensors_offset(
             Dim_lsLocal,
             ch.i4, ch.k4,
             gamma, LF,
-            T3,
+            B4,
             ell0Local,
             false,
             prescription,
@@ -3783,7 +3779,7 @@ inline void fill_rank5_tensors_offset(
 
     // B5: exchange pairs (12)<->(34) of B3, if allowed.
     if (make_B5_from_B3) {
-        copy_rank5_pair_exchange_120_to_dst(T2, T4, ch.i3, ch.k3);
+        copy_rank5_pair_exchange_120_to_dst(B3, B5, ch.i3, ch.k3);
     } else {
         Dim_lsLocal = {Dim_ls[2], Dim_ls[4], Dim_ls[5]};
         ell0Local   = {ell0[2],   ell0[4],   ell0[5]};
@@ -3792,7 +3788,7 @@ inline void fill_rank5_tensors_offset(
             Dim_lsLocal,
             ch.i5, ch.k5,
             gamma, LF,
-            T4,
+            B5,
             ell0Local,
             false,
             prescription,
@@ -3808,10 +3804,10 @@ inline void fill_rank5_tensors(
     double gamma,
     const std::vector<double>& LF,
     const FullTensorChannels& ch,
-    Tensor<double, 5>& T1,
-    Tensor<double, 5>& T2,
-    Tensor<double, 5>& T3,
-    Tensor<double, 5>& T4,
+    Tensor<double, 5>& B2,
+    Tensor<double, 5>& B3,
+    Tensor<double, 5>& B4,
+    Tensor<double, 5>& B5,
     sl2cfoamxx::SimplicityConstraint prescription =
         sl2cfoamxx::SimplicityConstraint::gamma_j,
     std::uint32_t rho_tile = 0)
@@ -3819,36 +3815,21 @@ inline void fill_rank5_tensors(
     fill_rank5_tensors_offset(
         s, Dim_ls, {0,0,0,0,0,0},
         gamma, LF, ch,
-        T1, T2, T3, T4,
+        B2, B3, B4, B5,
         prescription,
         rho_tile
     );
 }
 
-
-
-
 // -----------------------------------------------------------------------------
-// Coherent-state rank-4 booster filling, direct no-atomic b-tile variant.
+// Coherent coefficients and slab sizing for the packed and GPU booster paths
 // -----------------------------------------------------------------------------
-// This path keeps the boundary intertwiner index explicit inside the B4 recurrence
-// contraction and accumulates directly into complex rank-4 native-layout outputs:
-//
-//   B2: (l23,l25,l24,k2)
-//   B3: (l23,l34,l35,k3)
-//   B4: (l45,l24,l34,k4)
-//   B5: (l45,l25,l35,k5)
-//
-// No rank-5 real slab is materialized.  To avoid atomics, each OpenMP thread
-// accumulates into a private canonical b-tile, then the thread-local tiles are
-// reduced once into the native output layout.
 
 struct B4CoherentCoefficientsView {
     std::span<const int> doubled_iotas;
     std::span<const b4utils::Complex64> coefficients;
 
     std::size_t size() const noexcept { return doubled_iotas.size(); }
-    bool empty() const noexcept { return doubled_iotas.empty(); }
 };
 
 inline B4CoherentCoefficientsView make_b4_coherent_coefficients_view(
@@ -3875,20 +3856,6 @@ inline void b4_assert_valid_coherent_coefficients(
 inline bool b4_complex_is_exact_zero(b4utils::Complex64 z) noexcept {
     return z.re == 0.0 && z.im == 0.0;
 }
-
-template <int FixedIdx>
-inline std::size_t b4_native_rank4_offset_from_canonical_l(
-    std::size_t i0,
-    std::size_t i1,
-    std::size_t i2,
-    std::size_t ib,
-    const Tensor<b4utils::Complex64, 4>& out) noexcept;
-
-template <int FixedIdx>
-inline void b4_check_native_coherent_output_dims(
-    const std::array<std::size_t, 3>& dimensions,
-    std::size_t b_size,
-    const Tensor<b4utils::Complex64, 4>& output);
 
 #ifndef B4_COHERENT_RANK5_SLAB_TARGET_BYTES
 #define B4_COHERENT_RANK5_SLAB_TARGET_BYTES (1024ull * 1024ull * 1024ull)
@@ -4019,781 +3986,4 @@ inline std::size_t b4_choose_coherent_rank5_b_slab_size(
     nb = std::max<std::size_t>(1, nb);
     nb = std::min<std::size_t>(nb, b_size);
     return nb;
-}
-
-template <int FixedIdx>
-inline void b4_contract_rank5_slab_to_native_complex(
-    const std::array<std::size_t,3>& Dim_ls,
-    std::size_t b_global_begin,
-    const std::vector<b4utils::Complex64>& coeff,
-    const Tensor<double,5>& real_slab,
-    Tensor<b4utils::Complex64,4>& out)
-{
-    static_assert(FixedIdx >= 1 && FixedIdx <= 4,
-                  "FixedIdx must be in {1,2,3,4}");
-
-    const auto& sd = real_slab.dims();
-    const auto st = real_slab.strides();
-
-    const std::size_t a_count = sd[3];
-    const std::size_t nb = sd[4];
-
-#ifndef NDEBUG
-    assert(sd[0] == Dim_ls[0]);
-    assert(sd[1] == Dim_ls[1]);
-    assert(sd[2] == Dim_ls[2]);
-    assert(coeff.size() == a_count);
-#endif
-
-    if (a_count == 0 || nb == 0) return;
-
-    const double* __restrict x = real_slab.data();
-    b4utils::Complex64* __restrict y = out.data();
-
-    // Each (local b, canonical i2) tile maps to a disjoint region of the
-    // native rank-4 output.  Therefore this pass needs no atomics and no
-    // thread-local reduction.  The loop order keeps i0 stride-one for the slab.
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2) schedule(static) if(nb * Dim_ls[2] >= 32)
-#endif
-    for (std::ptrdiff_t ib_s = 0;
-         ib_s < static_cast<std::ptrdiff_t>(nb);
-         ++ib_s)
-    {
-        for (std::ptrdiff_t i2_s = 0;
-             i2_s < static_cast<std::ptrdiff_t>(Dim_ls[2]);
-             ++i2_s)
-        {
-            const std::size_t ib_local = static_cast<std::size_t>(ib_s);
-            const std::size_t ib_global = b_global_begin + ib_local;
-            const std::size_t i2 = static_cast<std::size_t>(i2_s);
-
-            for (std::size_t ia = 0; ia < a_count; ++ia) {
-                const double cr = coeff[ia].re;
-                const double ci = coeff[ia].im;
-
-                const std::size_t ab_i2_base =
-                    ia * st[3] + ib_local * st[4] + i2 * st[2];
-
-                for (std::size_t i1 = 0; i1 < Dim_ls[1]; ++i1) {
-                    const std::size_t slab_base = ab_i2_base + i1 * st[1];
-
-                    for (std::size_t i0 = 0; i0 < Dim_ls[0]; ++i0) {
-                        const double v = x[slab_base + i0 * st[0]];
-                        if (v == 0.0) continue;
-
-                        const std::size_t dst =
-                            b4_native_rank4_offset_from_canonical_l<FixedIdx>(
-                                i0, i1, i2, ib_global, out);
-
-                        b4utils::Complex64& z = y[dst];
-                        z.re += cr * v;
-                        z.im += ci * v;
-                    }
-                }
-            }
-        }
-    }
-}
-
-
-
-template <int FixedIdx>
-inline void b4_contract_rank5_slab_exchange34_same_axes_to_native_complex(
-    const std::array<std::size_t,3>& Dim_ls,
-    std::size_t b_global_begin,
-    int Dj3,
-    int Dj4,
-    int Dl3_base,
-    int Dl4_fixed,
-    std::span<const int> a_vals,
-    std::span<const int> b_vals,
-    const std::vector<b4utils::Complex64>& coeff,
-    const Tensor<double,5>& real_slab,
-    Tensor<b4utils::Complex64,4>& out)
-{
-    static_assert(FixedIdx >= 1 && FixedIdx <= 4,
-                  "FixedIdx must be in {1,2,3,4}");
-
-    const auto& sd = real_slab.dims();
-    const auto st = real_slab.strides();
-
-#ifndef NDEBUG
-    assert(sd[0] == Dim_ls[0]);
-    assert(sd[1] == Dim_ls[1]);
-    assert(sd[2] == Dim_ls[2]);
-    assert(a_vals.size() == sd[3]);
-    assert(coeff.size() == sd[3]);
-    assert(b_vals.size() == sd[4]);
-#endif
-
-    const std::size_t a_count = sd[3];
-    const std::size_t nb = sd[4];
-    if (a_count == 0 || nb == 0) return;
-
-    const double* __restrict x = real_slab.data();
-    b4utils::Complex64* __restrict y = out.data();
-
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2) schedule(static) if(nb * Dim_ls[2] >= 32)
-#endif
-    for (std::ptrdiff_t ib_s = 0; ib_s < static_cast<std::ptrdiff_t>(nb); ++ib_s) {
-        for (std::ptrdiff_t i2_s = 0; i2_s < static_cast<std::ptrdiff_t>(Dim_ls[2]); ++i2_s) {
-            const std::size_t ib_local = static_cast<std::size_t>(ib_s);
-            const std::size_t ib_global = b_global_begin + ib_local;
-            const std::size_t i2 = static_cast<std::size_t>(i2_s);
-            const int Db = b_vals[ib_local];
-            const int Dl3 = Dl3_base + 2 * static_cast<int>(i2);
-
-            for (std::size_t ia = 0; ia < a_count; ++ia) {
-                const b4utils::Complex64 c = coeff[ia];
-                if (b4_complex_is_exact_zero(c)) continue;
-
-                const int Da = a_vals[ia];
-                const double phase = static_cast<double>(
-                    b4_phase_from_even_Dsum_local(Dj3 + Dj4 + Da + Dl3 + Dl4_fixed + Db));
-                const double cr = phase * c.re;
-                const double ci = phase * c.im;
-
-                const std::size_t ab_i2_base =
-                    ia * st[3] + ib_local * st[4] + i2 * st[2];
-
-                for (std::size_t i1 = 0; i1 < Dim_ls[1]; ++i1) {
-                    const std::size_t slab_base = ab_i2_base + i1 * st[1];
-                    for (std::size_t i0 = 0; i0 < Dim_ls[0]; ++i0) {
-                        const double v = x[slab_base + i0 * st[0]];
-                        if (v == 0.0) continue;
-
-                        const std::size_t dst =
-                            b4_native_rank4_offset_from_canonical_l<FixedIdx>(
-                                i0, i1, i2, ib_global, out);
-                        b4utils::Complex64& z = y[dst];
-                        z.re += cr * v;
-                        z.im += ci * v;
-                    }
-                }
-            }
-        }
-    }
-}
-
-template <int FixedIdx>
-inline void b4_contract_rank5_slab_pair_exchange_120_to_native_complex(
-    const std::array<std::size_t,3>& DstDim_ls,
-    std::size_t b_global_begin,
-    std::span<const int> a_vals,
-    std::span<const int> b_vals,
-    const std::vector<b4utils::Complex64>& coeff,
-    const Tensor<double,5>& src_slab,
-    Tensor<b4utils::Complex64,4>& out)
-{
-    static_assert(FixedIdx >= 1 && FixedIdx <= 4,
-                  "FixedIdx must be in {1,2,3,4}");
-
-    const auto& sd = src_slab.dims();
-    const auto st = src_slab.strides();
-
-#ifndef NDEBUG
-    // dst(i0,i1,i2,a,b) = phase(a,b) * src(i1,i2,i0,a,b)
-    assert(sd[0] == DstDim_ls[1]);
-    assert(sd[1] == DstDim_ls[2]);
-    assert(sd[2] == DstDim_ls[0]);
-    assert(a_vals.size() == sd[3]);
-    assert(coeff.size() == sd[3]);
-    assert(b_vals.size() == sd[4]);
-#endif
-
-    const std::size_t a_count = sd[3];
-    const std::size_t nb = sd[4];
-    if (a_count == 0 || nb == 0) return;
-
-    const double* __restrict x = src_slab.data();
-    b4utils::Complex64* __restrict y = out.data();
-
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2) schedule(static) if(nb * DstDim_ls[2] >= 32)
-#endif
-    for (std::ptrdiff_t ib_s = 0; ib_s < static_cast<std::ptrdiff_t>(nb); ++ib_s) {
-        for (std::ptrdiff_t i2_s = 0; i2_s < static_cast<std::ptrdiff_t>(DstDim_ls[2]); ++i2_s) {
-            const std::size_t ib_local = static_cast<std::size_t>(ib_s);
-            const std::size_t ib_global = b_global_begin + ib_local;
-            const std::size_t i2 = static_cast<std::size_t>(i2_s);
-            const int Db = b_vals[ib_local];
-
-            for (std::size_t ia = 0; ia < a_count; ++ia) {
-                const b4utils::Complex64 c = coeff[ia];
-                if (b4_complex_is_exact_zero(c)) continue;
-
-                const double phase = static_cast<double>(
-                    b4_phase_pair_exchange_local(a_vals[ia], Db));
-                const double cr = phase * c.re;
-                const double ci = phase * c.im;
-
-                for (std::size_t i1 = 0; i1 < DstDim_ls[1]; ++i1) {
-                    for (std::size_t i0 = 0; i0 < DstDim_ls[0]; ++i0) {
-                        const std::size_t src_idx =
-                            i1 * st[0] + i2 * st[1] + i0 * st[2] +
-                            ia * st[3] + ib_local * st[4];
-                        const double v = x[src_idx];
-                        if (v == 0.0) continue;
-
-                        const std::size_t dst =
-                            b4_native_rank4_offset_from_canonical_l<FixedIdx>(
-                                i0, i1, i2, ib_global, out);
-                        b4utils::Complex64& z = y[dst];
-                        z.re += cr * v;
-                        z.im += ci * v;
-                    }
-                }
-            }
-        }
-    }
-}
-
-template <int FixedIdx>
-inline void b4_contract_rank5_slab_exchange34_then_pair120_to_native_complex(
-    const std::array<std::size_t,3>& DstDim_ls,
-    std::size_t b_global_begin,
-    int Dj3,
-    int Dj4,
-    int Dl3_base,
-    int Dl4_fixed,
-    std::span<const int> a_vals,
-    std::span<const int> b_vals,
-    const std::vector<b4utils::Complex64>& coeff,
-    const Tensor<double,5>& src_slab,
-    Tensor<b4utils::Complex64,4>& out)
-{
-    static_assert(FixedIdx >= 1 && FixedIdx <= 4,
-                  "FixedIdx must be in {1,2,3,4}");
-
-    const auto& sd = src_slab.dims();
-    const auto st = src_slab.strides();
-
-#ifndef NDEBUG
-    // B3_from_B2(j0,j1,j2) = phase34(j2) * B2(j0,j1,j2)
-    // B5(i0,i1,i2)         = phase_pair * B3(i1,i2,i0)
-    // hence source B2 index is (i1,i2,i0).
-    assert(sd[0] == DstDim_ls[1]);
-    assert(sd[1] == DstDim_ls[2]);
-    assert(sd[2] == DstDim_ls[0]);
-    assert(a_vals.size() == sd[3]);
-    assert(coeff.size() == sd[3]);
-    assert(b_vals.size() == sd[4]);
-#endif
-
-    const std::size_t a_count = sd[3];
-    const std::size_t nb = sd[4];
-    if (a_count == 0 || nb == 0) return;
-
-    const double* __restrict x = src_slab.data();
-    b4utils::Complex64* __restrict y = out.data();
-
-#ifdef _OPENMP
-#pragma omp parallel for collapse(2) schedule(static) if(nb * DstDim_ls[2] >= 32)
-#endif
-    for (std::ptrdiff_t ib_s = 0; ib_s < static_cast<std::ptrdiff_t>(nb); ++ib_s) {
-        for (std::ptrdiff_t i2_s = 0; i2_s < static_cast<std::ptrdiff_t>(DstDim_ls[2]); ++i2_s) {
-            const std::size_t ib_local = static_cast<std::size_t>(ib_s);
-            const std::size_t ib_global = b_global_begin + ib_local;
-            const std::size_t i2 = static_cast<std::size_t>(i2_s);
-            const int Db = b_vals[ib_local];
-
-            for (std::size_t ia = 0; ia < a_count; ++ia) {
-                const b4utils::Complex64 c = coeff[ia];
-                if (b4_complex_is_exact_zero(c)) continue;
-                const int Da = a_vals[ia];
-                const double phase_pair = static_cast<double>(
-                    b4_phase_pair_exchange_local(Da, Db));
-
-                for (std::size_t i1 = 0; i1 < DstDim_ls[1]; ++i1) {
-                    for (std::size_t i0 = 0; i0 < DstDim_ls[0]; ++i0) {
-                        const int Dl3 = Dl3_base + 2 * static_cast<int>(i0);
-                        const double phase34 = static_cast<double>(
-                            b4_phase_from_even_Dsum_local(Dj3 + Dj4 + Da + Dl3 + Dl4_fixed + Db));
-                        const double phase = phase_pair * phase34;
-                        const double cr = phase * c.re;
-                        const double ci = phase * c.im;
-
-                        const std::size_t src_idx =
-                            i1 * st[0] + i2 * st[1] + i0 * st[2] +
-                            ia * st[3] + ib_local * st[4];
-                        const double v = x[src_idx];
-                        if (v == 0.0) continue;
-
-                        const std::size_t dst =
-                            b4_native_rank4_offset_from_canonical_l<FixedIdx>(
-                                i0, i1, i2, ib_global, out);
-                        b4utils::Complex64& z = y[dst];
-                        z.re += cr * v;
-                        z.im += ci * v;
-                    }
-                }
-            }
-        }
-    }
-}
-
-template <int FixedIdx>
-void harvest_b4_rank4_coherent_rank5_slabbed_native(
-    int Dj1, int Dj2, int Dj3, int Dj4,
-    const std::array<std::size_t,3> Dim_ls,
-    const B4CoherentCoefficientsView& C,
-    std::span<const int> b_vals,
-    double gamma,
-    const std::vector<double>& LF,
-    Tensor<b4utils::Complex64, 4>& out,
-    const std::array<std::size_t,3> ell0 = {0,0,0},
-    std::uint64_t slab_target_bytes = B4_COHERENT_RANK5_SLAB_TARGET_BYTES,
-    bool reduce_exchange12_harvest = false,
-    sl2cfoamxx::SimplicityConstraint prescription =
-        sl2cfoamxx::SimplicityConstraint::gamma_j,
-    std::uint32_t rho_tile = 0)
-{
-    static_assert(FixedIdx >= 1 && FixedIdx <= 4,
-                  "FixedIdx must be in {1,2,3,4}");
-
-    b4_assert_valid_coherent_coefficients(C);
-
-    const std::size_t b_size = b_vals.size();
-    b4_check_native_coherent_output_dims<FixedIdx>(Dim_ls, b_size, out);
-
-    b4utils::Complex64* __restrict out_ptr = out.data();
-    const std::size_t out_size = out.size();
-    std::fill(out_ptr, out_ptr + out_size, b4utils::Complex64{0.0, 0.0});
-
-    if (out_size == 0 || b_size == 0 || C.empty()) return;
-
-    B4ActiveCoherentCoefficients active = b4_make_active_coherent_coefficients(C);
-    if (active.empty()) return;
-
-    const std::size_t d_block = Dim_ls[0] * Dim_ls[1] * Dim_ls[2];
-    const std::size_t b_slab = b4_choose_coherent_rank5_b_slab_size(
-        d_block, active.size(), b_size, slab_target_bytes);
-    if (b_slab == 0) return;
-
-#if B4_ENABLE_DIAGNOSTICS
-    {
-        const double mib = 1024.0 * 1024.0;
-        const std::uint64_t slab_bytes = static_cast<std::uint64_t>(d_block) *
-            static_cast<std::uint64_t>(active.size()) *
-            static_cast<std::uint64_t>(b_slab) *
-            static_cast<std::uint64_t>(sizeof(double));
-        std::cerr << "coherent rank5 slab harvester<" << FixedIdx << ">\n"
-                  << "  active boundary intertwiner = " << active.size() << "\n"
-                  << "  b_size       = " << b_size << "\n"
-                  << "  b_slab       = " << b_slab << "\n"
-                  << "  slab bytes   = " << (static_cast<double>(slab_bytes) / mib) << " MiB\n";
-    }
-#endif
-
-    const std::span<const int> a_span(active.a.data(), active.a.size());
-
-    const bool do_reduce_exchange12 =
-        reduce_exchange12_harvest &&
-        (FixedIdx == 3 || FixedIdx == 4) &&
-        Dj1 == Dj2 &&
-        Dim_ls[0] == Dim_ls[1] &&
-        ell0[0] == ell0[1];
-
-    // Allocate once at the maximum chosen slab size and reuse it.  Only the
-    // last partial slab, when present, gets its own smaller tensor because
-    // harvest_b4 requires dimensions matching b_vals.size().  This avoids the
-    // per-boundary intertwiner rank-4 disaster while keeping peak memory bounded.
-    Tensor<double, 5> real_slab_full(
-        {Dim_ls[0], Dim_ls[1], Dim_ls[2], active.size(), b_slab},
-        false);
-
-    for (std::size_t b_begin = 0; b_begin < b_size; b_begin += b_slab) {
-        const std::size_t nb = std::min(b_slab, b_size - b_begin);
-        const std::span<const int> b_sub(b_vals.data() + b_begin, nb);
-
-        if (nb == b_slab) {
-            harvest_b4<FixedIdx, 5>(
-                Dj1, Dj2, Dj3, Dj4,
-                Dim_ls,
-                a_span,
-                b_sub,
-                gamma,
-                LF,
-                real_slab_full,
-                ell0,
-                do_reduce_exchange12,
-                prescription,
-                rho_tile);
-
-            if (do_reduce_exchange12) {
-                const int Dl1_base = Dj1 + 2 * static_cast<int>(ell0[0]);
-                const int Dl2_base = Dj2 + 2 * static_cast<int>(ell0[1]);
-                complete_rank5_exchange12_lower_from_upper(
-                    real_slab_full, Dj1, Dj2, Dl1_base, Dl2_base, a_span, b_sub);
-            }
-
-            b4_contract_rank5_slab_to_native_complex<FixedIdx>(
-                Dim_ls, b_begin, active.c, real_slab_full, out);
-        } else {
-            Tensor<double, 5> real_slab_tail(
-                {Dim_ls[0], Dim_ls[1], Dim_ls[2], active.size(), nb},
-                false);
-
-            harvest_b4<FixedIdx, 5>(
-                Dj1, Dj2, Dj3, Dj4,
-                Dim_ls,
-                a_span,
-                b_sub,
-                gamma,
-                LF,
-                real_slab_tail,
-                ell0,
-                do_reduce_exchange12,
-                prescription,
-                rho_tile);
-
-            if (do_reduce_exchange12) {
-                const int Dl1_base = Dj1 + 2 * static_cast<int>(ell0[0]);
-                const int Dl2_base = Dj2 + 2 * static_cast<int>(ell0[1]);
-                complete_rank5_exchange12_lower_from_upper(
-                    real_slab_tail, Dj1, Dj2, Dl1_base, Dl2_base, a_span, b_sub);
-            }
-
-            b4_contract_rank5_slab_to_native_complex<FixedIdx>(
-                Dim_ls, b_begin, active.c, real_slab_tail, out);
-        }
-    }
-}
-
-template <int FixedIdx>
-inline std::size_t b4_native_rank4_offset_from_canonical_l(
-    std::size_t i0,
-    std::size_t i1,
-    std::size_t i2,
-    std::size_t ib,
-    const Tensor<b4utils::Complex64, 4>& out) noexcept
-{
-    const auto st = out.strides();
-
-    if constexpr (FixedIdx == 4) {
-        // B2 recurrence canonical: (l23,l24,l25,k2)
-        // B2 native output:        (l23,l25,l24,k2)
-        return i0 * st[0] + i2 * st[1] + i1 * st[2] + ib * st[3];
-    } else if constexpr (FixedIdx == 3) {
-        // B3 recurrence canonical: (l34,l35,l23,k3)
-        // B3 native output:        (l23,l34,l35,k3)
-        return i2 * st[0] + i0 * st[1] + i1 * st[2] + ib * st[3];
-    } else if constexpr (FixedIdx == 2) {
-        // B4 recurrence canonical: (l45,l24,l34,k4)
-        // B4 native output:        (l45,l24,l34,k4)
-        return i0 * st[0] + i1 * st[1] + i2 * st[2] + ib * st[3];
-    } else {
-        static_assert(FixedIdx == 1, "FixedIdx must be in {1,2,3,4}");
-        // B5 recurrence canonical: (l25,l35,l45,k5)
-        // B5 native output:        (l45,l25,l35,k5)
-        return i2 * st[0] + i0 * st[1] + i1 * st[2] + ib * st[3];
-    }
-}
-
-template <int FixedIdx>
-inline void b4_check_native_coherent_output_dims(
-    const std::array<std::size_t,3>& Dim_ls,
-    std::size_t b_size,
-    const Tensor<b4utils::Complex64,4>& out)
-{
-    const auto& dr = out.dims();
-
-    std::array<std::size_t,4> expected{};
-
-    if constexpr (FixedIdx == 4) {
-        expected = {Dim_ls[0], Dim_ls[2], Dim_ls[1], b_size};
-    } else if constexpr (FixedIdx == 3) {
-        expected = {Dim_ls[2], Dim_ls[0], Dim_ls[1], b_size};
-    } else if constexpr (FixedIdx == 2) {
-        expected = {Dim_ls[0], Dim_ls[1], Dim_ls[2], b_size};
-    } else {
-        static_assert(FixedIdx == 1, "FixedIdx must be in {1,2,3,4}");
-        expected = {Dim_ls[2], Dim_ls[0], Dim_ls[1], b_size};
-    }
-
-    if (dr != expected) {
-        throw b4utils::InternalFailure(
-            "coherent native output tensor has wrong dimensions");
-    }
-}
-
-inline void fill_rank4_tensors_coherent_contraction_native_offset(
-    const B4Spins& s,
-    const std::array<std::size_t,6> Dim_ls,
-    const std::array<std::size_t,6> ell0,
-    double gamma,
-    const std::vector<double>& LF,
-    const AmplitudeChannels& ch,
-    const B4CoherentCoefficientsView& C2,
-    const B4CoherentCoefficientsView& C3,
-    const B4CoherentCoefficientsView& C4,
-    const B4CoherentCoefficientsView& C5,
-    Tensor<b4utils::Complex64, 4>& B2,
-    Tensor<b4utils::Complex64, 4>& B3,
-    Tensor<b4utils::Complex64, 4>& B4,
-    Tensor<b4utils::Complex64, 4>& B5,
-    std::uint64_t slab_target_bytes = B4_COHERENT_RANK5_SLAB_TARGET_BYTES,
-    sl2cfoamxx::SimplicityConstraint prescription =
-        sl2cfoamxx::SimplicityConstraint::gamma_j,
-    std::uint32_t rho_tile = 0)
-{
-    b4_assert_valid_coherent_coefficients(C2);
-    b4_assert_valid_coherent_coefficients(C3);
-    b4_assert_valid_coherent_coefficients(C4);
-    b4_assert_valid_coherent_coefficients(C5);
-
-    // Public coherent outputs are always native rank-4 complex tensors.  Clear
-    // them here because representative fanout may skip individual independent
-    // fillers entirely.
-    std::fill(B2.data(), B2.data() + B2.size(), b4utils::Complex64{0.0, 0.0});
-    std::fill(B3.data(), B3.data() + B3.size(), b4utils::Complex64{0.0, 0.0});
-    std::fill(B4.data(), B4.data() + B4.size(), b4utils::Complex64{0.0, 0.0});
-    std::fill(B5.data(), B5.data() + B5.size(), b4utils::Complex64{0.0, 0.0});
-
-    const bool make_B3_from_B2 =
-        can_derive_B3_from_B2_exchange34_coherent(s, Dim_ls, ell0, ch);
-    const bool make_B4_from_B2 =
-        can_derive_B4_from_B2_pair_exchange_coherent(s, Dim_ls, ell0, ch);
-    const bool make_B5_from_B3 =
-        can_derive_B5_from_B3_pair_exchange_coherent(s, Dim_ls, ell0, ch);
-    const bool make_B5_from_B2 = make_B3_from_B2 && make_B5_from_B3;
-
-#if B4_ENABLE_DIAGNOSTICS
-    std::cerr << "coherent booster symmetry plan\n"
-              << "  B3 from B2 = " << (make_B3_from_B2 ? "yes" : "no") << "\n"
-              << "  B4 from B2 = " << (make_B4_from_B2 ? "yes" : "no") << "\n"
-              << "  B5 from B3 = " << (make_B5_from_B3 ? "yes" : "no") << "\n"
-              << "  B5 from B2 = " << (make_B5_from_B2 ? "yes" : "no") << "\n";
-#endif
-
-    // ------------------------------------------------------------------
-    // Representative B2 harvest.  Its real rank-5 slab can feed B2 itself
-    // and, when the exact symmetry guards pass, B3/B4/B5.  The active boundary intertwiner
-    // set is the union of all coherent maps needed by these targets; each
-    // target gets its own coefficient vector aligned with that union.
-    // ------------------------------------------------------------------
-    {
-        const B4CoherentCoeffUnion4 U = b4_make_coherent_coeff_union4(
-            true, C2,
-            make_B3_from_B2, C3,
-            make_B4_from_B2, C4,
-            make_B5_from_B2, C5);
-
-        if (!U.empty()) {
-            const std::array<std::size_t,3> D2loc{Dim_ls[0], Dim_ls[1], Dim_ls[2]};
-            const std::array<std::size_t,3> E2loc{ell0[0], ell0[1], ell0[2]};
-            const std::size_t d_block = D2loc[0] * D2loc[1] * D2loc[2];
-            const std::size_t b_size = ch.k2.size();
-            const std::size_t b_slab = b4_choose_coherent_rank5_b_slab_size(
-                d_block, U.size(), b_size, slab_target_bytes);
-            const bool reduce_B2_exchange12 = can_reduce_B2_exchange12_harvest_amp(s, Dim_ls, ell0);
-            const std::span<const int> a_span(U.a.data(), U.a.size());
-
-#if B4_ENABLE_DIAGNOSTICS
-            {
-                const double mib = 1024.0 * 1024.0;
-                const std::uint64_t slab_bytes = static_cast<std::uint64_t>(d_block) *
-                    static_cast<std::uint64_t>(U.size()) *
-                    static_cast<std::uint64_t>(std::max<std::size_t>(std::size_t{1}, b_slab)) *
-                    static_cast<std::uint64_t>(sizeof(double));
-                std::cerr << "coherent rank5 representative B2 fanout\n"
-                          << "  active boundary intertwiner = " << U.size() << "\n"
-                          << "  b_size       = " << b_size << "\n"
-                          << "  b_slab       = " << b_slab << "\n"
-                          << "  slab bytes   = " << (static_cast<double>(slab_bytes) / mib) << " MiB\n"
-                          << "  reduce 12    = " << (reduce_B2_exchange12 ? "yes" : "no") << "\n";
-            }
-#endif
-
-            if (b_slab != 0) {
-                Tensor<double,5> slab_full({D2loc[0], D2loc[1], D2loc[2], U.size(), b_slab}, false);
-
-                for (std::size_t b_begin = 0; b_begin < b_size; b_begin += b_slab) {
-                    const std::size_t nb = std::min(b_slab, b_size - b_begin);
-                    const std::span<const int> b_sub(ch.k2.data() + b_begin, nb);
-
-                    Tensor<double,5>* slab_ptr = &slab_full;
-                    std::unique_ptr<Tensor<double,5>> slab_tail;
-                    if (nb != b_slab) {
-                        slab_tail = std::make_unique<Tensor<double,5>>(
-                            std::array<std::size_t,5>{D2loc[0], D2loc[1], D2loc[2], U.size(), nb},
-                            false);
-                        slab_ptr = slab_tail.get();
-                    }
-                    Tensor<double,5>& slab = *slab_ptr;
-
-                    harvest_b4<4,5>(
-                        s.Dj23, s.Dj24, s.Dj25, s.Dj12,
-                        D2loc, a_span, b_sub,
-                        gamma, LF, slab, E2loc, reduce_B2_exchange12,
-                        prescription,
-                        rho_tile);
-
-                    if (reduce_B2_exchange12) {
-                        const int Dl23_base = s.Dj23 + 2 * static_cast<int>(ell0[0]);
-                        const int Dl24_base = s.Dj24 + 2 * static_cast<int>(ell0[1]);
-                        complete_rank5_exchange12_lower_from_upper(
-                            slab, s.Dj23, s.Dj24, Dl23_base, Dl24_base, a_span, b_sub);
-                    }
-
-                    if (b4_any_nonzero_coeff(U.c2)) {
-                        b4_contract_rank5_slab_to_native_complex<4>(
-                            D2loc, b_begin, U.c2, slab, B2);
-                    }
-                    if (make_B3_from_B2 && b4_any_nonzero_coeff(U.c3)) {
-                        const int Dl25_base = s.Dj25 + 2 * static_cast<int>(ell0[2]);
-                        b4_contract_rank5_slab_exchange34_same_axes_to_native_complex<3>(
-                            D2loc, b_begin,
-                            s.Dj25, s.Dj12,
-                            Dl25_base, s.Dj12,
-                            a_span, b_sub, U.c3, slab, B3);
-                    }
-                    if (make_B4_from_B2 && b4_any_nonzero_coeff(U.c4)) {
-                        const std::array<std::size_t,3> D4loc{Dim_ls[5], Dim_ls[1], Dim_ls[3]};
-                        b4_contract_rank5_slab_pair_exchange_120_to_native_complex<2>(
-                            D4loc, b_begin, a_span, b_sub, U.c4, slab, B4);
-                    }
-                    if (make_B5_from_B2 && b4_any_nonzero_coeff(U.c5)) {
-                        const std::array<std::size_t,3> D5loc{Dim_ls[2], Dim_ls[4], Dim_ls[5]};
-                        const int Dl25_base = s.Dj25 + 2 * static_cast<int>(ell0[2]);
-                        b4_contract_rank5_slab_exchange34_then_pair120_to_native_complex<1>(
-                            D5loc, b_begin,
-                            s.Dj25, s.Dj12,
-                            Dl25_base, s.Dj12,
-                            a_span, b_sub, U.c5, slab, B5);
-                    }
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Fallback B3 representative.  If B3 could not be derived from B2, harvest
-    // it.  It may still feed B5 through the pair-exchange symmetry.
-    // ------------------------------------------------------------------
-    if (!make_B3_from_B2) {
-        const bool derive_B5_from_this_B3 = make_B5_from_B3;
-        const B4CoherentCoeffUnion4 U = b4_make_coherent_coeff_union4(
-            false, C2,
-            true, C3,
-            false, C4,
-            derive_B5_from_this_B3, C5);
-
-        if (!U.empty()) {
-            const std::array<std::size_t,3> D3loc{Dim_ls[3], Dim_ls[4], Dim_ls[0]};
-            const std::array<std::size_t,3> E3loc{ell0[3], ell0[4], ell0[0]};
-            const std::size_t d_block = D3loc[0] * D3loc[1] * D3loc[2];
-            const std::size_t b_size = ch.k3.size();
-            const std::size_t b_slab = b4_choose_coherent_rank5_b_slab_size(
-                d_block, U.size(), b_size, slab_target_bytes);
-            const bool reduce_B3_exchange12 =
-                s.Dj34 == s.Dj35 && Dim_ls[3] == Dim_ls[4] && ell0[3] == ell0[4];
-            const std::span<const int> a_span(U.a.data(), U.a.size());
-
-#if B4_ENABLE_DIAGNOSTICS
-            std::cerr << "coherent rank5 representative B3 fanout\n"
-                      << "  active boundary intertwiner = " << U.size() << "\n"
-                      << "  b_size       = " << b_size << "\n"
-                      << "  b_slab       = " << b_slab << "\n"
-                      << "  reduce 12    = " << (reduce_B3_exchange12 ? "yes" : "no") << "\n";
-#endif
-
-            if (b_slab != 0) {
-                Tensor<double,5> slab_full({D3loc[0], D3loc[1], D3loc[2], U.size(), b_slab}, false);
-
-                for (std::size_t b_begin = 0; b_begin < b_size; b_begin += b_slab) {
-                    const std::size_t nb = std::min(b_slab, b_size - b_begin);
-                    const std::span<const int> b_sub(ch.k3.data() + b_begin, nb);
-
-                    Tensor<double,5>* slab_ptr = &slab_full;
-                    std::unique_ptr<Tensor<double,5>> slab_tail;
-                    if (nb != b_slab) {
-                        slab_tail = std::make_unique<Tensor<double,5>>(
-                            std::array<std::size_t,5>{D3loc[0], D3loc[1], D3loc[2], U.size(), nb},
-                            false);
-                        slab_ptr = slab_tail.get();
-                    }
-                    Tensor<double,5>& slab = *slab_ptr;
-
-                    harvest_b4<3,5>(
-                        s.Dj34, s.Dj35, s.Dj13, s.Dj23,
-                        D3loc, a_span, b_sub,
-                        gamma, LF, slab, E3loc, reduce_B3_exchange12,
-                        prescription,
-                        rho_tile);
-
-                    if (reduce_B3_exchange12) {
-                        const int Dl34_base = s.Dj34 + 2 * static_cast<int>(ell0[3]);
-                        const int Dl35_base = s.Dj35 + 2 * static_cast<int>(ell0[4]);
-                        complete_rank5_exchange12_lower_from_upper(
-                            slab, s.Dj34, s.Dj35, Dl34_base, Dl35_base, a_span, b_sub);
-                    }
-
-                    if (b4_any_nonzero_coeff(U.c3)) {
-                        b4_contract_rank5_slab_to_native_complex<3>(
-                            D3loc, b_begin, U.c3, slab, B3);
-                    }
-                    if (derive_B5_from_this_B3 && b4_any_nonzero_coeff(U.c5)) {
-                        const std::array<std::size_t,3> D5loc{Dim_ls[2], Dim_ls[4], Dim_ls[5]};
-                        b4_contract_rank5_slab_pair_exchange_120_to_native_complex<1>(
-                            D5loc, b_begin, a_span, b_sub, U.c5, slab, B5);
-                    }
-                }
-            }
-        }
-    }
-
-    // ------------------------------------------------------------------
-    // Fallback independent B4/B5 harvests.
-    // ------------------------------------------------------------------
-    if (!make_B4_from_B2) {
-        harvest_b4_rank4_coherent_rank5_slabbed_native<2>(
-            s.Dj45, s.Dj14, s.Dj24, s.Dj34,
-            {Dim_ls[5], Dim_ls[1], Dim_ls[3]},
-            C4, ch.k4, gamma, LF, B4,
-            {ell0[5], ell0[1], ell0[3]}, slab_target_bytes, false,
-            prescription,
-            rho_tile);
-    }
-
-    if (!make_B5_from_B2 && !(make_B5_from_B3 && !make_B3_from_B2)) {
-        harvest_b4_rank4_coherent_rank5_slabbed_native<1>(
-            s.Dj15, s.Dj25, s.Dj35, s.Dj45,
-            {Dim_ls[2], Dim_ls[4], Dim_ls[5]},
-            C5, ch.k5, gamma, LF, B5,
-            {ell0[2], ell0[4], ell0[5]}, slab_target_bytes, false,
-            prescription,
-            rho_tile);
-    }
-
-}
-
-inline void fill_rank4_tensors_coherent_contraction_native(
-    const B4Spins& s,
-    const std::array<std::size_t,6> Dim_ls,
-    double gamma,
-    const std::vector<double>& LF,
-    const AmplitudeChannels& ch,
-    const B4CoherentCoefficientsView& C2,
-    const B4CoherentCoefficientsView& C3,
-    const B4CoherentCoefficientsView& C4,
-    const B4CoherentCoefficientsView& C5,
-    Tensor<b4utils::Complex64, 4>& B2,
-    Tensor<b4utils::Complex64, 4>& B3,
-    Tensor<b4utils::Complex64, 4>& B4,
-    Tensor<b4utils::Complex64, 4>& B5,
-    std::uint64_t slab_target_bytes = B4_COHERENT_RANK5_SLAB_TARGET_BYTES,
-    sl2cfoamxx::SimplicityConstraint prescription =
-        sl2cfoamxx::SimplicityConstraint::gamma_j,
-    std::uint32_t rho_tile = 0)
-{
-    fill_rank4_tensors_coherent_contraction_native_offset(
-        s, Dim_ls, {0,0,0,0,0,0}, gamma, LF, ch,
-        C2, C3, C4, C5,
-        B2, B3, B4, B5,
-        slab_target_bytes,
-        prescription,
-        rho_tile);
 }

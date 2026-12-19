@@ -9,8 +9,8 @@ is private implementation detail and may change without an ABI commitment.
   packed panels, slab selection, and contractions.
 - `full_tensor/` — full-output support, packed data, reflection orbits, CPU
   contraction, streaming, and execution planning.
-- `boosters/` — booster-channel construction, quadrature, kappa evaluation,
-  and B4 tensor filling.
+- `boosters/` — closed seeds, energy-weighted real coupling recurrences,
+  sector-dependent Gauss rules, and booster tensor filling.
 - `wigner/` — seed-free Wigner 3j/6j recurrences and 6j tensor generation.
 - `core/` — platform, storage, and informational-output utilities shared by
   the production implementations.
@@ -24,9 +24,11 @@ api -> amplitude/full_tensor -> boosters/wigner -> core
 ```
 
 GPU bridges may consume the packed feature-layer types, but CPU numerical code
-must not depend on CUDA. The optional tests exercise complete workflows
-through the public API; they do not compile private numerical kernels or
-require a separate Wigner-symbol library.
+must not depend on CUDA. Tests cover public workflows and private booster kernels.
+The [contraction guide](../.documentation/theory/contractions.md) maps
+the CPU tensors `T1`, `T2`, `L`, `R` and `D_R` and the CUDA intermediates
+to Section 6. The [booster guide](../.documentation/theory/boosters.md)
+gives the stencil, boundary cases and quadrature construction.
 
 Host/device POD representations shared by CPU and CUDA code belong in `core/`;
 backend namespaces may provide aliases but must not duplicate their definitions.
@@ -36,7 +38,7 @@ the same external resource.
 
 Private `.hpp` files declare shared types and functions; matching `.cpp` files
 implement substantial non-template operations. The amplitude and full-tensor
-domains now have twenty implementation units covering support construction,
+domains have implementation units covering support construction,
 packing, contraction, slab selection, execution planning, coherent coefficients,
 and progress reporting. `core/HostMemoryBudget.cpp` also keeps platform,
 cgroup, Slurm, and NUMA probing out of its small interface header. CMake compiles

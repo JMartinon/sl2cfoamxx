@@ -623,7 +623,8 @@ FullTensor compute_full_tensor_gpu(
             " final_gemm_calls=", profile.final_gemm_calls,
             " initialization_seconds=", profile.initialization_seconds,
             " t1_seconds=", profile.t1_seconds,
-            " t3_seconds=", profile.t3_seconds,
+            // Preserve the existing diagnostic key for the k2 reduction (T2).
+            " t3_seconds=", profile.t2_seconds,
             " left_producer_seconds=", profile.left_producer_seconds,
             " right_producer_seconds=", profile.right_producer_seconds,
             " final_gemm_seconds=", profile.final_gemm_seconds,

@@ -820,19 +820,19 @@ __global__ void generate_sjD_kernel(
     }
 }
 
-// Fused full-tensor W3 producer.  One block owns one (l23,l24) pair.  The
+// Fused full-tensor W2 producer.  One block owns one (l23,l24) pair.  The
 // normalized sjD strings are completed in shared memory, then multiplied by
 // the virtual_index-contiguous B2 tensor while the warp writes
 //
-//   W3[k2,l23,i2,k3,l25,l24]
+//   W2[k2,l23,i2,k3,l25,l24]
 //
-// in the exact layout consumed by the binary cuTENSOR T3 contraction.
+// in the exact layout consumed by the binary cuTENSOR T2 contraction.
 __global__ void generate_sjD_times_B2_operand_kernel(
     DeviceCoherentRecurrenceProblem problem,
     std::uint64_t x_index,
     const double* __restrict__ B2,
     std::uint64_t I2,
-    double* __restrict__ W3,
+    double* __restrict__ W2,
     std::uint64_t* failure_count,
     RecurrenceLaunchConfig config)
 {
@@ -952,11 +952,11 @@ __global__ void generate_sjD_times_B2_operand_kernel(
                 (q_index + Q * (u_index + U * i2_index)));
             value = sjD * B2[k2_offset];
         }
-        const std::uint64_t w3_offset = k_index + K *
+        const std::uint64_t w2_offset = k_index + K *
             (u_index + U *
             (i2_index + I2 *
             (i_index + I * (p_index + P * q_index))));
-        W3[w3_offset] = value;
+        W2[w2_offset] = value;
     }
 }
 
@@ -1239,16 +1239,16 @@ cudaError_t family_occupancy(RecurrenceKernelFamily family,
 
     if (family == RecurrenceKernelFamily::fused_full_tensor_operands) {
         int w1_blocks = 0;
-        int w3_blocks = 0;
+        int w2_blocks = 0;
         cudaError_t status = cudaOccupancyMaxActiveBlocksPerMultiprocessor(
             &w1_blocks, generate_sjB_times_B5_operand_kernel,
             fused_operand_block_threads, shared_bytes);
         if (status != cudaSuccess) return status;
         status = cudaOccupancyMaxActiveBlocksPerMultiprocessor(
-            &w3_blocks, generate_sjD_times_B2_operand_kernel,
+            &w2_blocks, generate_sjD_times_B2_operand_kernel,
             fused_operand_block_threads, shared_bytes);
         if (status != cudaSuccess) return status;
-        blocks = w1_blocks < w3_blocks ? w1_blocks : w3_blocks;
+        blocks = w1_blocks < w2_blocks ? w1_blocks : w2_blocks;
         return cudaSuccess;
     }
 
@@ -1531,13 +1531,13 @@ cudaError_t launch_generate_coherent_sjD_times_B2_operand(
     std::uint64_t x_index,
     const double* dense_B2,
     std::uint64_t i2_count,
-    double* W3,
+    double* W2,
     std::uint64_t* device_failure_count,
     const RecurrenceLaunchConfig& config,
     cudaStream_t stream) noexcept
 {
     if (!valid_problem(problem, x_index, config) || dense_B2 == nullptr ||
-        W3 == nullptr || device_failure_count == nullptr || i2_count == 0) {
+        W2 == nullptr || device_failure_count == nullptr || i2_count == 0) {
         return cudaErrorInvalidValue;
     }
     const DenseCoherentDimensions& d = problem.dimensions;
@@ -1563,7 +1563,7 @@ cudaError_t launch_generate_coherent_sjD_times_B2_operand(
     }
     generate_sjD_times_B2_operand_kernel<<<
         grid, fused_operand_block_threads, shared_bytes, stream>>>(
-        problem, x_index, dense_B2, i2_count, W3,
+        problem, x_index, dense_B2, i2_count, W2,
         device_failure_count, config);
     return cudaGetLastError();
 }

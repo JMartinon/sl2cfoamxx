@@ -19,6 +19,13 @@
   licensed Wolfram installation with the LibraryLink SDK. See each API guide
   for its setup. NumPy is needed for Python array operations and its tests.
 
+Booster quadrature uses a built-in C++ adaptation of LAPACK's `DSTERF`
+to diagonalize real symmetric tridiagonal matrices. There is no separate
+LAPACK or Eigen installation step. CMake installs the
+[upstream notice](../third-party/lapack_eigen/LICENSE.txt) under
+`share/licenses/sl2cfoamxx/lapack_eigen/` with the default layout.
+The contraction kernels still require CBLAS.
+
 C++20 is needed for facilities such as `std::span` and `std::bit_cast`; C++23
 is not required. CMake 3.22 is the minimum because its BLAS finder can select
 the integer interface explicitly.
@@ -144,7 +151,7 @@ These are defaults for a fresh build directory. Pass overrides as
 | `SL2CFOAMXX_BUILD_PYTHON` | `OFF` | Build the Python wrapper and fetch pinned nanobind. |
 | `SL2CFOAMXX_BUILD_JULIA` | `OFF` | Build the Julia wrapper using the built-in C interface; no CxxWrap dependency. |
 | `SL2CFOAMXX_BUILD_MATHEMATICA` | `OFF` | Build the LibraryLink wrapper using the installed Wolfram SDK. |
-| `BUILD_TESTING` | `OFF` | Build/register public API integration tests; enabled wrappers add their integration tests. |
+| `BUILD_TESTING` | `OFF` | Register booster kernel and public API tests, including any enabled wrappers. |
 
 The CPU booster recurrence combines all admissible raising branches using
 energy weights. For physical target spin $t$ and representation $(\rho,\nu)$,
@@ -231,7 +238,8 @@ ctest --test-dir build-tests --output-on-failure
 
 The suite checks complete public workflows: numerical agreement, coherent
 contractions, tensor storage and persistence, input errors, and progress.
-Enable a language wrapper to include its integration suite; Python tests need
+It also tests closed seeds, recurrence propagation, Gauss rule construction
+and complete booster blocks. Enable a language wrapper to include its integration suite; Python tests need
 NumPy and Mathematica tests need a licensed kernel. In a CUDA build, the C++
 workflow requires a working compatible GPU and fails if it is unavailable.
 The optional language suites explicitly skip their GPU checks when no compatible

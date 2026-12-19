@@ -108,13 +108,13 @@ FullTensorQTailAssociation select_tail_association(
     const long double l25 = static_cast<long double>(L25);
     const long double m = static_cast<long double>(M);
     const long double n = static_cast<long double>(N);
-    const long double left = 2.0L * l25 * nk3 * nk4 * m
+    const long double F_R = 2.0L * l25 * nk3 * nk4 * m
                            + 2.0L * l25 * nk4 * m * n;
-    const long double right = 2.0L * l25 * nk3 * nk4 * n
+    const long double F_L = 2.0L * l25 * nk3 * nk4 * n
                             + 2.0L * l25 * nk3 * m * n;
-    return right < left
-        ? FullTensorQTailAssociation::CTimesRight
-        : FullTensorQTailAssociation::CTransposeTimesLeft;
+    return F_L < F_R
+        ? FullTensorQTailAssociation::CTimesL
+        : FullTensorQTailAssociation::CTransposeTimesR;
 }
 
 } // namespace full_tensor_q_orbit_detail

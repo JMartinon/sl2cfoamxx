@@ -113,15 +113,15 @@ private:
     double creation_seconds_ = 0.0;
 };
 
-// Explicitly form the beta-fast pointwise products
+// W1 and W2 have the reduction index contiguous (v = k5, k = k2).
 //
 //   W1[v,t,f,j,p,s] = sjB[v,j,s,t] * B5[v,t,f,p,s]
-//   W3[k,u,e,i,p,q] = sjD[k,i,u,q] * B2[k,u,e,p,q]
+//   W2[k,u,e,i,p,q] = sjD[k,i,u,q] * B2[k,u,e,p,q]
 //
-// and submit the mature binary contractions
+// cuTENSOR then computes the two outer reductions.
 //
 //   T1[t,f,j,p,s,a] = sum_v W1[v,t,f,j,p,s] * sjA[v,a,p]
-//   T3[u,e,i,p,q,a] = sum_k W3[k,u,e,i,p,q] * sjE[k,a,p].
+//   T2[u,e,i,p,q,a] = sum_k W2[k,u,e,i,p,q] * sjE[k,a,p].
 class BinaryPlan {
 public:
     BinaryPlan() = default;
@@ -188,14 +188,14 @@ public:
         return make(context, A, B, D, "T1", i1_count, workspace_cap);
     }
 
-    [[nodiscard]] static BinaryPlan make_t3(
+    [[nodiscard]] static BinaryPlan make_t2(
         const Context& context,
         const SemiFusedDims& d,
         std::uint64_t i1_count,
         std::uint64_t workspace_cap)
     {
-        // A[k,a,p] * W3[k,u,e,i,p,q]
-        //        -> T3[u,e,i,p,q,a], summing k.
+        // A[k,a,p] * W2[k,u,e,i,p,q]
+        //        -> T2[u,e,i,p,q,a], summing k.
         const TensorSpec A{{
             static_cast<std::int64_t>(d.K2),
             static_cast<std::int64_t>(i1_count),
@@ -231,9 +231,9 @@ public:
             static_cast<std::int64_t>(d.U * d.I2),
             static_cast<std::int64_t>(d.U * d.I2 * d.K3),
             static_cast<std::int64_t>(d.U * d.I2 * d.K3 * d.P),
-            static_cast<std::int64_t>(d.T3Logical)},
+            static_cast<std::int64_t>(d.T2Logical)},
             {'u','e','i','p','q','a'}};
-        return make(context, A, B, D, "T3", i1_count, workspace_cap);
+        return make(context, A, B, D, "T2", i1_count, workspace_cap);
     }
 
     [[nodiscard]] double execute(

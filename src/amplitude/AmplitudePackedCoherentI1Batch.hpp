@@ -134,35 +134,35 @@ inline void coherent_C1_print_model_vs_rss(std::ostream* log,
 // ============================================================================
 // Coherent q-local half-sjC contraction, fixed i1
 // ============================================================================
-// This is deliberately a sibling of the real q-local backend.  The support and
-// sjX tensors are still the fixed-i1 real ones; only the already projected
-// boosters B2..B5 are complex.  T1/T3 and the local q-panels are stored as SoA
-// complex arrays so the CPU sees independent contiguous real and imaginary
-// streams that it can vectorize.
+// Section 6 uses the fixed-i1 tree with projected boosters (tilde B2..B5).
+// T1, T2, L, R and z are complex. Each lane accumulates g(i1) = sum_{x,q} z
+// before multiplying by C1(i1), or fuses that multiplication into the sum.
+// The Wigner tensors stay real. Complex panels store their real and imaginary
+// parts separately to allow vectorization.
 // ============================================================================
 
 struct PackedQLocalComplexValueWorkspace {
     b4utils::ComplexBuffer<> T1;
-    b4utils::ComplexBuffer<> T3;
+    b4utils::ComplexBuffer<> T2;
 };
 
 struct PackedQLocalComplexThreadWorkspace {
-    std::vector<double> T2_re, T2_im;
-    std::vector<double> T4_re, T4_im;
+    std::vector<double> L_re, L_im;
+    std::vector<double> R_re, R_im;
     std::vector<double> work_re, work_im;
-    std::vector<Range1D> T2_ranges, T4_ranges;
+    std::vector<Range1D> L_ranges, R_ranges;
 
     void ensure(std::size_t K3d, std::size_t K4d, std::size_t L25) {
         const std::size_t rows = std::max<std::size_t>(1, std::max(K3d, K4d));
         const std::size_t elems = rows * L25;
-        if (T2_re.size() < elems) T2_re.resize(elems);
-        if (T2_im.size() < elems) T2_im.resize(elems);
-        if (T4_re.size() < elems) T4_re.resize(elems);
-        if (T4_im.size() < elems) T4_im.resize(elems);
+        if (L_re.size() < elems) L_re.resize(elems);
+        if (L_im.size() < elems) L_im.resize(elems);
+        if (R_re.size() < elems) R_re.resize(elems);
+        if (R_im.size() < elems) R_im.resize(elems);
         if (work_re.size() < elems) work_re.resize(elems);
         if (work_im.size() < elems) work_im.resize(elems);
-        if (T2_ranges.size() < rows) T2_ranges.resize(rows);
-        if (T4_ranges.size() < rows) T4_ranges.resize(rows);
+        if (L_ranges.size() < rows) L_ranges.resize(rows);
+        if (R_ranges.size() < rows) R_ranges.resize(rows);
     }
 };
 
@@ -246,13 +246,13 @@ void fill_T1_values_packed_slice_coherent(
     b4utils::ComplexBuffer<>& T1_values,
     PackedContractionOptions opt = {});
 
-void fill_T3_values_packed_slice_coherent(
+void fill_T2_values_packed_slice_coherent(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeCoherentBoosters& B,
-    const RangeBlockSupport1D& T3_support,
+    const RangeBlockSupport1D& T2_support,
     std::size_t ix,
-    b4utils::ComplexBuffer<>& T3_values,
+    b4utils::ComplexBuffer<>& T2_values,
     PackedContractionOptions opt = {});
 
 void build_T1_support_qlocal_slice_coherent_lane_into(
@@ -262,11 +262,11 @@ void build_T1_support_qlocal_slice_coherent_lane_into(
     RangeBlockSupport1D& T1,
     PackedContractionOptions opt = {});
 
-void build_T3_support_qlocal_slice_coherent_lane_into(
+void build_T2_support_qlocal_slice_coherent_lane_into(
     const AmplitudeInputSupportPlan& common,
     const RangeBlockSupport1D& sjE,
     std::size_t ix,
-    RangeBlockSupport1D& T3,
+    RangeBlockSupport1D& T2,
     PackedContractionOptions opt = {});
 
 void fill_T1_values_packed_slice_coherent_lane(
@@ -279,17 +279,17 @@ void fill_T1_values_packed_slice_coherent_lane(
     b4utils::ComplexBuffer<>& T1_values,
     PackedContractionOptions opt = {});
 
-void fill_T3_values_packed_slice_coherent_lane(
+void fill_T2_values_packed_slice_coherent_lane(
     const AmplitudeInputSupportPlan& common,
     const RangeBlockSupport1D& sjE,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeCoherentBoosters& B,
-    const RangeBlockSupport1D& T3_support,
+    const RangeBlockSupport1D& T2_support,
     std::size_t ix,
-    b4utils::ComplexBuffer<>& T3_values,
+    b4utils::ComplexBuffer<>& T2_values,
     PackedContractionOptions opt = {});
 
-Range1D build_T2_panel_for_q_coherent(
+Range1D build_L_panel_for_q_coherent(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
@@ -299,35 +299,34 @@ Range1D build_T2_panel_for_q_coherent(
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4PACK_RESTRICT T2_re,
-    double* B4PACK_RESTRICT T2_im,
-    Range1D* B4PACK_RESTRICT T2_ranges,
+    double* B4PACK_RESTRICT L_re,
+    double* B4PACK_RESTRICT L_im,
+    Range1D* B4PACK_RESTRICT L_ranges,
     PackedQLocalThreadCounters* counters = nullptr);
 
-Range1D build_T4_panel_for_q_coherent(
+Range1D build_R_panel_for_q_coherent(
     const AmplitudeInputSupportPlan& support,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const PackedAmplitudeCoherentBoosters& B,
     std::size_t ik3_begin,
     std::size_t nk3,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4PACK_RESTRICT T4_re,
-    double* B4PACK_RESTRICT T4_im,
-    Range1D* B4PACK_RESTRICT T4_ranges,
+    double* B4PACK_RESTRICT R_re,
+    double* B4PACK_RESTRICT R_im,
+    Range1D* B4PACK_RESTRICT R_ranges,
     PackedQLocalThreadCounters* counters = nullptr);
 
-b4utils::Complex64 contract_q_block_project_C_times_T2_streamed_coherent(
+b4utils::Complex64 contract_q_block_project_C_times_L_streamed_coherent(
     const AmplitudeInputSupportPlan& support,
     const double* C_base,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -335,15 +334,14 @@ b4utils::Complex64 contract_q_block_project_C_times_T2_streamed_coherent(
     PackedQLocalComplexThreadWorkspace& ws,
     PackedQLocalThreadCounters* counters = nullptr);
 
-b4utils::Complex64 contract_q_block_project_Ct_times_T4_streamed_coherent(
+b4utils::Complex64 contract_q_block_project_Ct_times_R_streamed_coherent(
     const AmplitudeInputSupportPlan& support,
     const double* C_base,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -357,9 +355,8 @@ inline b4utils::Complex64 contract_q_block_streamed_adaptive_coherent(
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -375,16 +372,16 @@ inline b4utils::Complex64 contract_q_block_streamed_adaptive_coherent(
         counters->final_pairs += static_cast<std::uint64_t>(nk3) * static_cast<std::uint64_t>(nk4);
     }
     const QLocalFinalStrategy strategy = choose_qlocal_strategy(nk3, nk4, L25);
-    if (strategy == QLocalFinalStrategy::ProjectCtTimesT4 || strategy == QLocalFinalStrategy::PairwiseStoreT2) {
-        if (counters) ++counters->project_Ct_times_T4_blocks;
-        return contract_q_block_project_Ct_times_T4_streamed_coherent(
-            support, C_base, B, T1_support, T1_values, T3_support, T3_values,
-            ix, il24, il34, il35, rC, ws, counters);
+    if (strategy == QLocalFinalStrategy::ProjectCtTimesR || strategy == QLocalFinalStrategy::PairwiseStoreL) {
+        if (counters) ++counters->project_Ct_times_R_blocks;
+        return contract_q_block_project_Ct_times_R_streamed_coherent(
+            support, C_base, B, T1_support, T1_values, T2_support, T2_values,
+            il24, il34, il35, rC, ws, counters);
     }
-    if (counters) ++counters->project_C_times_T2_blocks;
-    return contract_q_block_project_C_times_T2_streamed_coherent(
-        support, C_base, B, T1_support, T1_values, T3_support, T3_values,
-        ix, il24, il34, il35, rC, ws, counters);
+    if (counters) ++counters->project_C_times_L_blocks;
+    return contract_q_block_project_C_times_L_streamed_coherent(
+        support, C_base, B, T1_support, T1_values, T2_support, T2_values,
+        il24, il34, il35, rC, ws, counters);
 }
 
 inline void materialize_logical_sjC_panel_half(
@@ -412,8 +409,8 @@ b4utils::Complex64 contract_qlocal_streamed_slice_allq_half_sjC_coherent(
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     std::size_t ix,
     PackedContractionOptions opt = {},
     PackedQLocalContractionStats* stats = nullptr);
@@ -453,7 +450,7 @@ std::vector<PackedAmplitudeQSlab> choose_q_slabs_for_xslice_half_sjC_coherent(
     const AmplitudeInputSupportPlan_HalfSjC& xslice_full_support,
     const AmplitudeInputSupportPlan_HalfSjC& wing_support,
     const RangeBlockSupport1D& T1,
-    const RangeBlockSupport1D& T3,
+    const RangeBlockSupport1D& T2,
     const PackedAmplitudeXQSlabOptions& opt,
     std::uint64_t fixed_bytes);
 
@@ -487,7 +484,7 @@ PackedAmplitudeCoherentXQResult contract_packed_amplitude_coherent_xqslab_stream
     const PackedAmplitudeCoherentBoosters& packed_B,
     const std::array<int, 10>& spins,
     const PackedAmplitudeXQSlabOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr);
 
@@ -591,7 +588,7 @@ PackedCoherentI1BatchResult contract_packed_amplitude_coherent_C1_streamed_xqsla
     const PackedAmplitudeCoherentBoosters& packed_B,
     const B4CoherentCoefficientsView& C1,
     const PackedCoherentI1BatchOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr);
 
@@ -604,7 +601,7 @@ inline PackedCoherentI1BatchResult contract_packed_amplitude_coherent_C1_streame
     const PackedAmplitudeCoherentBoosters& packed_B,
     const B4CoherentCoefficientsView& C1,
     const PackedCoherentI1BatchOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr)
 {
@@ -620,7 +617,7 @@ inline PackedCoherentI1BatchResult contract_packed_amplitude_coherent_C1_streame
     const std::vector<int>& C1_iotas,
     const std::vector<b4utils::Complex64>& C1_coeffs,
     const PackedCoherentI1BatchOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr)
 {
@@ -640,7 +637,7 @@ inline PackedCoherentI1BatchResult contract_packed_amplitude_coherent_C1_streame
     const std::vector<int>& C1_iotas,
     const std::vector<b4utils::Complex64>& C1_coeffs,
     const PackedCoherentI1BatchOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr)
 {
@@ -820,7 +817,7 @@ struct PackedCoherentC1SharedOptions {
 
     // Memory-safe shared backend for large cases: keep sjB/sjC/sjD and the
     // x-local q skeleton shared, but stream i1 tiles instead of storing every
-    // lane's T1/T3 RangeBlockSupport metadata at once.  Small cases still use
+    // lane's T1/T2 RangeBlockSupport metadata at once.  Small cases still use
     // the faster resident all-lane path whenever the resident lane-workspace
     // estimate fits the memory budget.  In other words, speed when safe,
     // survival when not. Astonishing that this needed spelling out.
@@ -860,15 +857,15 @@ struct PackedCoherentC1SharedOptions {
     // Soft per-thread cache budget for the auto tile selector.  0 lets the
     // selector choose a conservative cache-sized budget.  This matters because
     // the scalar q path reuses one scratch workspace per thread; the limiting
-    // temporary is now mostly the tiled T1/T3 builder scratch rather than
+    // temporary is now mostly the tiled T1/T2 builder scratch rather than
     // capacity-limited main memory.
     std::uint64_t i1_tile_cache_budget_bytes = 0;
 
-    // Preferred scalar backend for coherent C1: after T1/T3 values are built
+    // Preferred scalar backend for coherent C1: after T1/T2 values are built
     // for all tiles at a fixed x, flatten the independent (active i1 lane, q)
     // work into one OpenMP region.  This preserves the scalar build-and-consume
     // locality of tile=1 while avoiding one parallel region per i1 tile.
-    // This avoids multi-lane T2/T4 buffers and repeated OpenMP regions.
+    // This avoids multi-lane L/R buffers and repeated OpenMP regions.
     // Dynamic chunk for the flattened (lane,q) loop.  0 means automatic.
     // Small values improve balance; too small values just donate time to the
     // OpenMP runtime, which already has enough of our money.
@@ -877,7 +874,7 @@ struct PackedCoherentC1SharedOptions {
     // Accumulate the coherent C1 weight inside the q-loop when per-i1 timing is
     // not requested.  This avoids carrying per-lane final amplitudes and makes
     // the contraction structurally compute the coherent amplitude directly.
-    // The heavy T2/T4 work is still exact per lane; SIMD may have its turn
+    // The heavy L/R work is still exact per lane; SIMD may have its turn
     // later, if it behaves.
     bool accumulate_C1_inside_q = true;
 
@@ -1017,7 +1014,7 @@ struct PackedCoherentC1SharedResult {
            << "sj fill time     = " << sj_fill_seconds << " s\n"
            << "contract time    = " << contract_seconds << " s\n"
            << "  lane setup      = " << lane_setup_seconds << " s\n"
-           << "  T1/T3 build     = " << T_build_seconds << " s\n"
+           << "  T1/T2 build     = " << T_build_seconds << " s\n"
            << "  q-loop kernels  = " << q_loop_seconds << " s\n"
            << "  q skeletons     = " << q_skeleton_seconds << " s\n"
            << "  C1 accumulate   = " << c1_accum_seconds << " s\n"
@@ -1112,7 +1109,8 @@ struct CoherentC1TileLaneState {
     std::size_t cpos = 0;
     int Di1 = 0;
     b4utils::Complex64 coeff{0.0, 0.0};
-    b4utils::Complex64 amplitude{0.0, 0.0};
+    // Partial g(i1) for this lane, before weighting by C1.
+    b4utils::Complex64 g_i1{0.0, 0.0};
     bool active_for_x = true;
 
     // High-performance coherent-C1 fixed-i1 lane view.
@@ -1161,7 +1159,7 @@ struct CoherentC1QBlockSkeleton {
     Range2D rC{};
     std::size_t C_offset = 0;
     bool direct_C = true;
-    QLocalFinalStrategy strategy = QLocalFinalStrategy::ProjectCTimesT2;
+    QLocalFinalStrategy strategy = QLocalFinalStrategy::ProjectCTimesL;
     std::vector<CoherentC1BoosterRowDesc> B4_rows;
     std::vector<CoherentC1BoosterRowDesc> B3_rows;
 };
@@ -1197,47 +1195,47 @@ inline void coherent_C1_populate_qblock_booster_rows(
     }
 }
 
-Range1D build_T2_panel_for_q_coherent_skeleton(
+Range1D build_L_panel_for_q_coherent_skeleton(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
     const PackedAmplitudeCoherentBoosters& B,
     const CoherentC1QBlockSkeleton& q,
-    double* B4PACK_RESTRICT T2_re,
-    double* B4PACK_RESTRICT T2_im,
-    Range1D* B4PACK_RESTRICT T2_ranges,
+    double* B4PACK_RESTRICT L_re,
+    double* B4PACK_RESTRICT L_im,
+    Range1D* B4PACK_RESTRICT L_ranges,
     PackedQLocalThreadCounters* counters = nullptr);
 
-Range1D build_T4_panel_for_q_coherent_skeleton(
+Range1D build_R_panel_for_q_coherent_skeleton(
     const AmplitudeInputSupportPlan& support,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const PackedAmplitudeCoherentBoosters& B,
     const CoherentC1QBlockSkeleton& q,
-    double* B4PACK_RESTRICT T4_re,
-    double* B4PACK_RESTRICT T4_im,
-    Range1D* B4PACK_RESTRICT T4_ranges,
+    double* B4PACK_RESTRICT R_re,
+    double* B4PACK_RESTRICT R_im,
+    Range1D* B4PACK_RESTRICT R_ranges,
     PackedQLocalThreadCounters* counters = nullptr);
 
-b4utils::Complex64 contract_q_block_C_times_T2_dense_coherent_Cbase_skeleton(
+b4utils::Complex64 contract_q_block_C_times_L_dense_coherent_Cbase_skeleton(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const CoherentC1QBlockSkeleton& q,
     const double* B4PACK_RESTRICT C_base,
     PackedQLocalComplexThreadWorkspace& ws,
     PackedQLocalThreadCounters* counters = nullptr);
 
-b4utils::Complex64 contract_q_block_Ct_times_T4_generic_coherent_Cbase_skeleton(
+b4utils::Complex64 contract_q_block_Ct_times_R_generic_coherent_Cbase_skeleton(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const CoherentC1QBlockSkeleton& q,
     const double* B4PACK_RESTRICT C_base,
     PackedQLocalComplexThreadWorkspace& ws,
@@ -1249,8 +1247,8 @@ inline b4utils::Complex64 contract_q_block_streamed_adaptive_coherent_Cbase_skel
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const CoherentC1QBlockSkeleton& q,
     const double* B4PACK_RESTRICT C_base,
     PackedQLocalComplexThreadWorkspace& ws,
@@ -1258,18 +1256,18 @@ inline b4utils::Complex64 contract_q_block_streamed_adaptive_coherent_Cbase_skel
 {
     (void)sj;
 
-    const bool project_Ct_times_T4 =
-        (q.strategy == QLocalFinalStrategy::ProjectCtTimesT4 ||
-         q.strategy == QLocalFinalStrategy::PairwiseStoreT2);
+    const bool project_Ct_times_R =
+        (q.strategy == QLocalFinalStrategy::ProjectCtTimesR ||
+         q.strategy == QLocalFinalStrategy::PairwiseStoreL);
 
-    if (!project_Ct_times_T4) {
-        return contract_q_block_C_times_T2_dense_coherent_Cbase_skeleton(
-            support, B, T1_support, T1_values, T3_support, T3_values,
+    if (!project_Ct_times_R) {
+        return contract_q_block_C_times_L_dense_coherent_Cbase_skeleton(
+            support, B, T1_support, T1_values, T2_support, T2_values,
             q, C_base, ws, counters);
     }
 
-    return contract_q_block_Ct_times_T4_generic_coherent_Cbase_skeleton(
-        support, B, T1_support, T1_values, T3_support, T3_values,
+    return contract_q_block_Ct_times_R_generic_coherent_Cbase_skeleton(
+        support, B, T1_support, T1_values, T2_support, T2_values,
         q, C_base, ws, counters);
 }
 
@@ -1314,7 +1312,7 @@ void fill_T1_values_packed_slice_coherent_i1tile(
     std::size_t ix,
     PackedContractionOptions opt = {});
 
-void fill_T3_values_packed_slice_coherent_i1tile(
+void fill_T2_values_packed_slice_coherent_i1tile(
     const AmplitudeInputSupportPlan& common,
     std::vector<CoherentC1TileLaneState>& lanes,
     const PackedAmplitudeSJTensors_HalfSjC& sj,
@@ -1343,8 +1341,8 @@ inline std::uint64_t coherent_C1_per_lane_T_support_metadata_bytes(
     const std::uint64_t K4d = static_cast<std::uint64_t>(ch.k4.size());
 
     const std::uint64_t T1_blocks = xqslab_sat_mul_u64(xqslab_sat_mul_u64(L45, K4d), L35);
-    const std::uint64_t T3_blocks = xqslab_sat_mul_u64(xqslab_sat_mul_u64(L23, K3d), L24);
-    return xqslab_sat_mul_u64(xqslab_sat_add_u64(T1_blocks, T3_blocks),
+    const std::uint64_t T2_blocks = xqslab_sat_mul_u64(xqslab_sat_mul_u64(L23, K3d), L24);
+    return xqslab_sat_mul_u64(xqslab_sat_add_u64(T1_blocks, T2_blocks),
                               static_cast<std::uint64_t>(sizeof(Range1D)));
 }
 
@@ -1426,7 +1424,7 @@ inline std::uint64_t coherent_C1_detect_L1D_cache_bytes() noexcept
 inline std::uint64_t coherent_C1_auto_i1_tile_cache_budget_bytes() noexcept
 {
     const std::uint64_t l1d = coherent_C1_detect_L1D_cache_bytes();
-    // The q-loop scalar path consumes one lane at a time, but the T1/T3 tiled
+    // The q-loop scalar path consumes one lane at a time, but the T1/T2 tiled
     // builders and metadata still scale with the tile.  A budget of about three
     // L1D caches usually lands on tile=4 for the 41x41x11 case while preventing
     // the tile=31 L2-squatting disaster.  Clamp the fallback so x86 and ARM do
@@ -1682,7 +1680,7 @@ PackedCoherentC1SharedResult contract_packed_amplitude_coherent_C1_shared_auto(
     const PackedAmplitudeCoherentBoosters& packed_B,
     const B4CoherentCoefficientsView& C1,
     const PackedCoherentC1SharedOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr);
 
@@ -1696,7 +1694,7 @@ inline PackedCoherentC1SharedResult contract_packed_amplitude_coherent_C1_shared
     const std::vector<int>& C1_iotas,
     const std::vector<b4utils::Complex64>& C1_coeffs,
     const PackedCoherentC1SharedOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr)
 {

@@ -5,7 +5,7 @@
 
 namespace b4support {
 
-Range1D amplitude_general_build_T2_row(
+Range1D amplitude_general_build_L_row(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
@@ -39,13 +39,13 @@ Range1D amplitude_general_build_T2_row(
             continue;
         }
 
-        const double k4_val = amplitude_general_load_1d(
+        const double B4_val = amplitude_general_load_1d(
             support.B4, B.B4.data(), B4_block, il45
         );
 
         const double* t1 = T1_values + r_T1.offset;
         for (std::uint32_t il25 = r_T1.begin; il25 < r_T1.end; ++il25) {
-            row[il25] += k4_val * t1[il25 - r_T1.begin];
+            row[il25] += B4_val * t1[il25 - r_T1.begin];
         }
 
         amplitude_general_cover_range(cover, r_T1);
@@ -54,11 +54,11 @@ Range1D amplitude_general_build_T2_row(
     return cover;
 }
 
-Range1D amplitude_general_build_T4_row(
+Range1D amplitude_general_build_R_row(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeBoosters& B,
-    const RangeBlockSupport1D& T3_support,
-    const double* T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* T2_values,
     std::size_t ik3,
     std::size_t il24,
     std::size_t il34,
@@ -82,22 +82,22 @@ Range1D amplitude_general_build_T4_row(
     Range1D cover = empty_range_1d();
 
     for (std::size_t il23 = r_B3.begin; il23 < r_B3.end; ++il23) {
-        const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
-        const Range1D& r_T3 = T3_support.blocks[T3_block];
-        if (r_T3.empty()) {
+        const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
+        const Range1D& r_T2 = T2_support.blocks[T2_block];
+        if (r_T2.empty()) {
             continue;
         }
 
-        const double k3_val = amplitude_general_load_1d(
+        const double B3_val = amplitude_general_load_1d(
             support.B3, B.B3.data(), B3_block, il23
         );
 
-        const double* t3 = T3_values + r_T3.offset;
-        for (std::uint32_t il25 = r_T3.begin; il25 < r_T3.end; ++il25) {
-            row[il25] += k3_val * t3[il25 - r_T3.begin];
+        const double* t2 = T2_values + r_T2.offset;
+        for (std::uint32_t il25 = r_T2.begin; il25 < r_T2.end; ++il25) {
+            row[il25] += B3_val * t2[il25 - r_T2.begin];
         }
 
-        amplitude_general_cover_range(cover, r_T3);
+        amplitude_general_cover_range(cover, r_T2);
     }
 
     return cover;
@@ -109,8 +109,8 @@ double amplitude_general_contract_q_block_half_sjC(
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* T2_values,
     std::size_t ix,
     std::size_t il24,
     std::size_t il34,
@@ -138,26 +138,26 @@ double amplitude_general_contract_q_block_half_sjC(
     // Project along the side that avoids building the larger number of rows.
     // Existing q-local kernels make a more refined decision; this keeps the
     // fallback fast without baking in reflection assumptions.
-    const bool project_C_times_T2 = (nk3 <= nk4);
-    const std::size_t projected_rows = project_C_times_T2 ? nk3 : nk4;
+    const bool project_C_times_L = (nk3 <= nk4);
+    const std::size_t projected_rows = project_C_times_L ? nk3 : nk4;
     ws.ensure(L25, projected_rows);
 
     double* row = ws.row.data();
     double* projected = ws.projected.data();
     std::fill(projected, projected + projected_rows * L25, 0.0);
 
-    double total = 0.0;
+    double z = 0.0;
 
-    if (project_C_times_T2) {
-        // P[k3,l25] = sum_k4 C[k3,k4] T2[k4,l25]
+    if (project_C_times_L) {
+        // CL[k3,l25] = sum_k4 C[k3,k4] L[k4,l25]
         for (std::size_t jb = 0; jb < nk4; ++jb) {
             const std::size_t ik4 = static_cast<std::size_t>(rC.j_begin) + jb;
-            const Range1D rT2 = amplitude_general_build_T2_row(
+            const Range1D rL = amplitude_general_build_L_row(
                 support, B, T1_support, T1_values,
                 ik4, il24, il34, il35, row
             );
 
-            if (rT2.empty()) {
+            if (rL.empty()) {
                 continue;
             }
 
@@ -167,39 +167,39 @@ double amplitude_general_contract_q_block_half_sjC(
                     support, sj.sjC.data(), C_block, ik3, ik4
                 );
 
-                double* prow = projected + ib * L25;
-                for (std::uint32_t il25 = rT2.begin; il25 < rT2.end; ++il25) {
-                    prow[il25] += c * row[il25];
+                double* CL_row = projected + ib * L25;
+                for (std::uint32_t il25 = rL.begin; il25 < rL.end; ++il25) {
+                    CL_row[il25] += c * row[il25];
                 }
             }
         }
 
         for (std::size_t ib = 0; ib < nk3; ++ib) {
             const std::size_t ik3 = static_cast<std::size_t>(rC.i_begin) + ib;
-            const Range1D rT4 = amplitude_general_build_T4_row(
-                support, B, T3_support, T3_values,
+            const Range1D rR = amplitude_general_build_R_row(
+                support, B, T2_support, T2_values,
                 ik3, il24, il34, il35, row
             );
 
-            if (rT4.empty()) {
+            if (rR.empty()) {
                 continue;
             }
 
-            const double* prow = projected + ib * L25;
-            for (std::uint32_t il25 = rT4.begin; il25 < rT4.end; ++il25) {
-                total += prow[il25] * row[il25];
+            const double* CL_row = projected + ib * L25;
+            for (std::uint32_t il25 = rR.begin; il25 < rR.end; ++il25) {
+                z += CL_row[il25] * row[il25];
             }
         }
     } else {
-        // P[k4,l25] = sum_k3 C[k3,k4] T4[k3,l25]
+        // D_R[k4,l25] = sum_k3 C[k3,k4] R[k3,l25]
         for (std::size_t ib = 0; ib < nk3; ++ib) {
             const std::size_t ik3 = static_cast<std::size_t>(rC.i_begin) + ib;
-            const Range1D rT4 = amplitude_general_build_T4_row(
-                support, B, T3_support, T3_values,
+            const Range1D rR = amplitude_general_build_R_row(
+                support, B, T2_support, T2_values,
                 ik3, il24, il34, il35, row
             );
 
-            if (rT4.empty()) {
+            if (rR.empty()) {
                 continue;
             }
 
@@ -209,32 +209,32 @@ double amplitude_general_contract_q_block_half_sjC(
                     support, sj.sjC.data(), C_block, ik3, ik4
                 );
 
-                double* prow = projected + jb * L25;
-                for (std::uint32_t il25 = rT4.begin; il25 < rT4.end; ++il25) {
-                    prow[il25] += c * row[il25];
+                double* D_R_row = projected + jb * L25;
+                for (std::uint32_t il25 = rR.begin; il25 < rR.end; ++il25) {
+                    D_R_row[il25] += c * row[il25];
                 }
             }
         }
 
         for (std::size_t jb = 0; jb < nk4; ++jb) {
             const std::size_t ik4 = static_cast<std::size_t>(rC.j_begin) + jb;
-            const Range1D rT2 = amplitude_general_build_T2_row(
+            const Range1D rL = amplitude_general_build_L_row(
                 support, B, T1_support, T1_values,
                 ik4, il24, il34, il35, row
             );
 
-            if (rT2.empty()) {
+            if (rL.empty()) {
                 continue;
             }
 
-            const double* prow = projected + jb * L25;
-            for (std::uint32_t il25 = rT2.begin; il25 < rT2.end; ++il25) {
-                total += prow[il25] * row[il25];
+            const double* D_R_row = projected + jb * L25;
+            for (std::uint32_t il25 = rL.begin; il25 < rL.end; ++il25) {
+                z += D_R_row[il25] * row[il25];
             }
         }
     }
 
-    return total;
+    return z;
 }
 
 double amplitude_general_contract_slice_half_sjC(
@@ -243,8 +243,8 @@ double amplitude_general_contract_slice_half_sjC(
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* T2_values,
     std::size_t ix,
     PackedContractionOptions opt,
     PackedQLocalContractionStats* stats)
@@ -259,7 +259,7 @@ double amplitude_general_contract_slice_half_sjC(
 
     assert(ix < support.channels.xvals.size());
     assert(T1_values != nullptr);
-    assert(T3_values != nullptr);
+    assert(T2_values != nullptr);
 
     const std::size_t nq = L24 * L34 * L35;
     double slice_total = 0.0;
@@ -295,8 +295,8 @@ double amplitude_general_contract_slice_half_sjC(
                         B,
                         T1_support,
                         T1_values,
-                        T3_support,
-                        T3_values,
+                        T2_support,
+                        T2_values,
                         ix,
                         il24,
                         il34,
@@ -353,15 +353,15 @@ double contract_packed_amplitude_general(
     double amplitude = 0.0;
 
     for (std::size_t ix = 0; ix < X; ++ix) {
-        if (order == WingExecutionOrder::LeftThenRight) {
+        if (order == WingExecutionOrder::T2ThenT1) {
             auto t0 = clock::now();
-            build_T3_support_qlocal_slice_into(support, ix, sws.T3, opt);
-            if (stats) stats->time_T3_support += qlocal_seconds_since(t0);
+            build_T2_support_qlocal_slice_into(support, ix, sws.T2, opt);
+            if (stats) stats->time_T2_support += qlocal_seconds_since(t0);
 
-            vws.T3.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T3.packed_values)));
+            vws.T2.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T2.packed_values)));
             t0 = clock::now();
-            fill_T3_values_packed_slice(support, sj, B, sws.T3, ix, vws.T3.ptr(), opt);
-            if (stats) stats->time_T3_values += qlocal_seconds_since(t0);
+            fill_T2_values_packed_slice(support, sj, B, sws.T2, ix, vws.T2.ptr(), opt);
+            if (stats) stats->time_T2_values += qlocal_seconds_since(t0);
 
             t0 = clock::now();
             build_T1_support_qlocal_slice_into(support, ix, sws.T1, opt);
@@ -382,18 +382,18 @@ double contract_packed_amplitude_general(
             if (stats) stats->time_T1_values += qlocal_seconds_since(t0);
 
             t0 = clock::now();
-            build_T3_support_qlocal_slice_into(support, ix, sws.T3, opt);
-            if (stats) stats->time_T3_support += qlocal_seconds_since(t0);
+            build_T2_support_qlocal_slice_into(support, ix, sws.T2, opt);
+            if (stats) stats->time_T2_support += qlocal_seconds_since(t0);
 
-            vws.T3.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T3.packed_values)));
+            vws.T2.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T2.packed_values)));
             t0 = clock::now();
-            fill_T3_values_packed_slice(support, sj, B, sws.T3, ix, vws.T3.ptr(), opt);
-            if (stats) stats->time_T3_values += qlocal_seconds_since(t0);
+            fill_T2_values_packed_slice(support, sj, B, sws.T2, ix, vws.T2.ptr(), opt);
+            if (stats) stats->time_T2_values += qlocal_seconds_since(t0);
         }
 
         if (stats != nullptr) {
             stats->T1_values_total += sws.T1.packed_values;
-            stats->T3_values_total += sws.T3.packed_values;
+            stats->T2_values_total += sws.T2.packed_values;
         }
 
         auto tq = clock::now();
@@ -403,8 +403,8 @@ double contract_packed_amplitude_general(
             B,
             sws.T1,
             vws.T1.ptr(),
-            sws.T3,
-            vws.T3.ptr(),
+            sws.T2,
+            vws.T2.ptr(),
             ix,
             opt,
             stats

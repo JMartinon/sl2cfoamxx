@@ -13,13 +13,13 @@
 [![License: GPL v3 or later](https://img.shields.io/badge/license-GPL--3.0--or--later-blue)](LICENSE)
 
 **sl2cfoam++ computes Lorentzian EPRL spin-foam vertex amplitudes for a
-4-simplex, on CPUs and NVIDIA GPUs.** 
-Developed as a C++ successor to [sl2cfoam-next](https://github.com/qg-cpt-marseille/sl2cfoam-next), it achieves **speedups of several orders of magnitude**. 
-The library evaluates the Engle–Pereira–Rovelli–Livine model in an SU(2) intertwiner basis or with Livine–Speziale coherent boundary states. 
+4-simplex, on CPUs and NVIDIA GPUs.**
+Developed as a C++ successor to [sl2cfoam-next](https://github.com/qg-cpt-marseille/sl2cfoam-next), it achieves **speedups of several orders of magnitude**.
+The library evaluates the Engle–Pereira–Rovelli–Livine model in an SU(2) intertwiner basis or with Livine–Speziale coherent boundary states.
 Compute individual amplitudes or full vertex tensors from C++, Python, Julia, or Mathematica.
 
 [Installation](#installation) · [API guides](#choose-your-api) ·
-[Configuration](docs/configuration.md) · [Scientific conventions](docs/scientific-conventions.md)
+[Reproduce the paper](.paper/README.md) · [Configuration](docs/configuration.md) · [Scientific conventions](docs/scientific-conventions.md)
 
 ## Features
 
@@ -34,7 +34,11 @@ Compute individual amplitudes or full vertex tensors from C++, Python, Julia, or
 - Coherent-state coefficients, caller-supplied complex boundary vectors,
   built-in Lorentzian and Euclidean boundary angles, closure checks, and
   CPU/GPU progress reporting.
-- Seed-free Wigner recurrences, with no external Wigner library or symbol tables.
+- Closed booster seeds, energy-weighted real recurrences and a shared Gauss
+  rule for each spectral sector.
+- Seed-free Wigner sequences with no external Wigner library or symbol tables.
+- Sliced contractions that reuse intermediate tensors and skip forbidden
+  angular-momentum channels.
 
 Public spins and intertwiners are **doubled integers**: `1` represents physical
 spin `1/2`. See the [scientific conventions](docs/scientific-conventions.md)
@@ -42,7 +46,7 @@ for ordering, tensor indices, and numerical options.
 
 ## Performance
 
-Representative benchmarks against historical `sl2cfoam-next`.<sup>[1](#benchmark-workstation)</sup>
+Archived workstation measurements against `sl2cfoam-next` from [Table 5](.paper/README.md).<sup>[1](#benchmark-workstation)</sup>
 
 All boundary spins are homogeneous with physical spin $j$=10 and $\gamma$=1.2. For the single-amplitude benchmark, all five intertwiners are $i$=20.
 
@@ -54,6 +58,19 @@ All boundary spins are homogeneous with physical spin $j$=10 and $\gamma$=1.2. F
 
 <a name="benchmark-workstation"></a>
 <sub>**1. Benchmark workstation:** AMD Ryzen 9 9950X3D2 Dual Edition · 64 GB DDR5 RAM · NVIDIA V100 32 GB GPU</sub>
+
+These are workload-specific measurements. The coherent comparison includes
+full-tensor construction and projection in the reference time. The direct
+algorithm contracts the boundary vectors early. See the [contraction guide](https://jmartinon.github.io/sl2cfoamxx/contractions/)
+for the change in arithmetic complexity.
+
+## Reproduce the figures and tables
+
+With [the paper dependencies](.paper/README.md) installed, run
+`python3 .paper/reproduce.py` from the repository root. The analysis builds
+`build/paper/paper.pdf` from archived measurements and the paper's TikZ
+diagrams. It runs without a GPU or a compiled library.
+
 ## Requirements
 
 | Component | Requirement |
@@ -85,7 +102,7 @@ default C++ compiler must be GNU, or select one with `-DCMAKE_CXX_COMPILER=...`.
 CPU tuning for the build machine is enabled by default. Use
 `-DENABLE_NATIVE_ARCH=OFF` when building binaries for other CPU models.
 **Tests and optional language wrappers are OFF by
-default.** To enable a wrapper, add its switch from the table below. 
+default.** To enable a wrapper, add its switch from the table below.
 
 ##### GPU
 ```sh
@@ -136,26 +153,7 @@ a capitalized naming convention; they wrap the same library. Julia recommends
 
 ## Citation
 
-The scientific article accompanying **sl2cfoam++** is forthcoming. Its citation
-will be added here when the publication details are available.
-
-This placeholder is not a bibliographic record.
-```bibtex
-@article{sl2cfoamxx,
-    author        = {Jeremy Martinon},
-    title         = {sl2cfoam++: A new library for the computation of the EPRL spin-foam vertex amplitude.},
-    year          = {2026},
-    journal       = {TBD},
-    eprint        = {TBD},
-    archivePrefix = {arXiv},
-    url = {https://github.com/JMartinon/sl2cfoamxx}
-}
-```
-
-The machine-readable software citation and a template for the forthcoming
-article's `preferred-citation` are maintained in [CITATION.cff](CITATION.cff).
-The article citation will become the preferred citation once its details are
-confirmed; a software-archive DOI can identify the exact release separately.
+Use [CITATION.cff](CITATION.cff) for the software citation.
 
 This work has been supported by the National Science Foundation under Grant No.2409018.
 
@@ -165,3 +163,7 @@ This work has been supported by the National Science Foundation under Grant No.2
 **sl2cfoam++** is free software distributed under the terms of the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**.
 
 You may use, modify, and redistribute this software under the terms of the GPL. See [`LICENSE`](LICENSE) for the full license text.
+
+The [tridiagonal eigensolver](src/boosters/B4Tridiagonal.hpp) used for
+quadrature is adapted from LAPACK's `DSTERF`. Its [BSD 3-Clause notice](third-party/lapack_eigen/LICENSE.txt)
+is included in the source tree and installed with the library.

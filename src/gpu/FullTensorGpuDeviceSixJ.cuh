@@ -45,7 +45,7 @@ struct FullTensorDeviceSixJLaunchPlan {
     cudaStream_t stream) noexcept;
 
 // W1 layout: [k5,l45,i5,k4,l25,l35], k5 contiguous.
-[[nodiscard]] cudaError_t launch_generate_full_tensor_6j_t1_operand(
+[[nodiscard]] cudaError_t launch_generate_full_tensor_6j_W1(
     const DeviceCoherentRecurrenceProblem& problem,
     std::uint64_t x_index,
     const double* dense_B5,
@@ -55,13 +55,13 @@ struct FullTensorDeviceSixJLaunchPlan {
     const FullTensorDeviceSixJLaunchPlan& plan,
     cudaStream_t stream) noexcept;
 
-// W3 layout: [k2,l23,i2,k3,l25,l24], k2 contiguous.
-[[nodiscard]] cudaError_t launch_generate_full_tensor_6j_t3_operand(
+// W2 layout: [k2,l23,i2,k3,l25,l24], k2 contiguous.
+[[nodiscard]] cudaError_t launch_generate_full_tensor_6j_W2(
     const DeviceCoherentRecurrenceProblem& problem,
     std::uint64_t x_index,
     const double* dense_B2,
     std::uint64_t i2_count,
-    double* W3,
+    double* W2,
     std::uint64_t* device_failure_count,
     const FullTensorDeviceSixJLaunchPlan& plan,
     cudaStream_t stream) noexcept;

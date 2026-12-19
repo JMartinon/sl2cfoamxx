@@ -9,10 +9,9 @@ a Livine–Speziale coherent intertwiner in the SU(2) basis used by the vertex.
 These states were introduced by Livine and Speziale in
 [*A new spinfoam vertex for quantum gravity*](https://arxiv.org/abs/0705.0674)
 by averaging a tensor product of SU(2) coherent states over the group.
-The average projects onto the invariant subspace; its norm generally
-differs from one.
-The library computes these vectors from spinors and Wigner 3j recurrences,
-then absorbs four of them into the boosters before the large contraction.
+The average projects onto the invariant subspace. The projected state generally has a norm different from one.
+The library computes these vectors on the CPU in FP64 from spinors and
+Wigner $3j$ recurrences. It then absorbs four of them into the boosters before the large contraction.
 This removes four boundary-intertwiner axes from the tensor network.
 
 For the geometric setting and numerical examples, see Donà, Fanizza, Sarno,
@@ -36,7 +35,7 @@ $$
 
 The normals $\vec{n}_{ab}$ and $\vec{n}_{ba}$ belong to the local frames
 of tetrahedra $a$ and $b$. They are separate data. The spinor section above
-fixes a phase as well as a direction: replacing a spinor by
+fixes a phase as well as a direction. Replacing a spinor by
 $e^{i\alpha}z$ multiplies its spin-$j$ coherent state by $e^{2ij\alpha}$.
 The coefficient construction inserts no antipodal map or complex conjugation
 of the supplied spinors.
@@ -45,11 +44,16 @@ The public APIs provide the fixed `lorentzian_boundary_angles` and
 `euclidean_boundary_angles` reference data in this convention. The Lorentzian
 preset closes for face-spin ratios `(5,5,5,5,2,2,2,2,2,2)`, while the Euclidean
 preset closes for equal face spins. Both contain twenty ordered pairs in
-radians; selecting a preset supplies boundary normals without changing the
+radians. Selecting a preset supplies boundary normals without changing the
 Lorentzian EPRL model evaluated by the library.
 
-For each ordered quadruple, the intertwiner basis couples the first two
-legs and the last two legs. The five local orders are:
+The C++ type `BoundaryAngles` lists the twenty normals in ascending
+tetrahedron order and then ascending neighbour order, skipping the
+tetrahedron itself. For example, its second group is
+$(\vec n_{21},\vec n_{23},\vec n_{24},\vec n_{25})$.
+The angle-based `compute_coherent_amplitude` call permutes them into
+the five local orders below. In each quadruple the intertwiner basis
+couples the first two legs and the last two legs.
 
 | Tetrahedron | Ordered spin–normal pairs | Coupling channel |
 | --- | --- | --- |
@@ -62,94 +66,92 @@ legs and the last two legs. The five local orders are:
 These are also the bases of the corresponding full-tensor axes and booster
 boundary channels. The shared spin–normal mapping constructs each vector
 directly in its target basis. A different pairing generally requires a Racah
-transformation mixing intertwiner components; the same numerical label $i$
-does not identify the same state across different pairings.
+transformation mixing intertwiner components. For a single tetrahedron,
+`compute_coherent_coefficients` takes `TetrahedronDSpins` and `TetrahedronAngles`
+already in local order. The spin and angle at each position must refer to
+the same leg.
 
 ## The coefficient being evaluated
 
-Within one tetrahedron, write the ordered physical spins as
-$(j_1,j_2,j_3,j_4)$, and let $J_a=2j_a$. The admissible doubled intertwiner
-labels $I=2i$ are
+Within one tetrahedron write the physical spins as
+$\boldsymbol s=(s_1,s_2,s_3,s_4)$ and let $J_t=2s_t$.
+The admissible doubled intertwiner labels $I=2i$ satisfy
 
 $$
 \begin{aligned}
 I_{\min}&=\max(|J_1-J_2|,|J_3-J_4|),\\
 I_{\max}&=\min(J_1+J_2,J_3+J_4),\\
-I&=I_{\min},I_{\min}+2,\ldots,I_{\max},
+I&=I_{\min},I_{\min}+2,\ldots,I_{\max}.
 \end{aligned}
 $$
 
-provided the pair sums $J_1+J_2$ and $J_3+J_4$ have the same parity and the
-interval is nonempty. The coefficient vector contains one entry per
-admissible channel, ordered by increasing $i$.
+The pair sums $J_1+J_2$ and $J_3+J_4$ must have equal parity and the
+interval must be nonempty. The vector has one entry per admissible channel
+in increasing order of $i$.
 
-The magnetic components of a spin-$j$ coherent state are
+The spin-$s$ coherent state is the highest-weight column of the Wigner matrix,
 
 $$
-\psi_j(m;z)=
-\sqrt{\binom{2j}{j+m}}\,z_0^{j+m}z_1^{j-m},
-\qquad -j\le m\le j.
+u(z)=\begin{pmatrix}z_0&-\overline z_1\\z_1&\overline z_0\end{pmatrix},
+\qquad
+\psi_s(m;z)=D^{(s)}_{ms}(u(z))
+=\sqrt{\binom{2s}{s+m}}\,z_0^{s+m}z_1^{s-m}.
 $$
 
-The north spinor $(1,0)$ therefore has only $m=j$. The code stores this vector
-with integer index $k=j+m$, running from $0$ to $J$.
-
-The real, orthonormal four-valent intertwiner basis is
+The code stores it at index $k=s+m$ from $0$ to $J=2s$.
+With $d_i=2i+1$, the real orthonormal basis has components
 
 $$
 \begin{aligned}
-\iota^{(i)}_{m_1m_2m_3m_4}
-={}&\sqrt{2i+1}\sum_{M=-i}^{i}(-1)^{i+M}\\
-&\times
-\begin{pmatrix}j_1&j_2&i\\m_1&m_2&-M\end{pmatrix}
-\begin{pmatrix}j_3&j_4&i\\m_3&m_4&M\end{pmatrix}.
+I_i(\boldsymbol s,\boldsymbol m)
+&=\sqrt{d_i}\,\iota_i(\boldsymbol s,\boldsymbol m)\\
+&=\sqrt{d_i}\sum_{M=-i}^{i}(-1)^{i+M}
+\begin{pmatrix}s_1&s_2&i\\m_1&m_2&-M\end{pmatrix}
+\begin{pmatrix}s_3&s_4&i\\m_3&m_4&M\end{pmatrix}.
 \end{aligned}
 $$
 
-The coefficient of the coherent intertwiner in this basis is
+The coherent coefficient is
 
 $$
-C_i=\sum_{m_1,m_2,m_3,m_4}
-\iota^{(i)}_{m_1m_2m_3m_4}
-\prod_{a=1}^{4}\psi_{j_a}(m_a;z_a).
+C(i;\boldsymbol s,\boldsymbol n)=
+\sum_{\boldsymbol m}\overline{I_i(\boldsymbol s,\boldsymbol m)}
+\prod_{t=1}^{4}\psi_{s_t}(m_t;z_t).
 $$
 
-There is no conjugation of the coherent magnetic components in this
-expression. The factor $\sqrt{2i+1}$ normalizes the intertwiner basis and is
-applied once, after accumulating the magnetic sums.
+Conjugation acts on the real basis components. The implementation
+applies $\sqrt{d_i}$ once, after accumulating the magnetic sums.
 
 ## Eliminate one magnetic sum by an SU(2) rotation
 
-For the normalized first spinor $z_1=(a,b)^T$, define
+For the first spinor $z_1=(a,b)^T$, rotate all four spinors together,
 
 $$
-g=\begin{pmatrix}\overline a&\overline b\\-b&a\end{pmatrix},
-\qquad gz_1=\begin{pmatrix}1\\0\end{pmatrix}.
+h=u(z_1)^\dagger=\begin{pmatrix}\overline a&\overline b\\-b&a\end{pmatrix},
+\qquad z'_t=h z_t,\qquad z'_1=\begin{pmatrix}1\\0\end{pmatrix}.
 $$
 
-The same matrix rotates all four spinors. SU(2) invariance of the
-intertwiner preserves $C_i$, while the first leg now contributes only
-$m_1=j_1$. The implementation sets the rotated pivot exactly to $(1,0)$
-to remove residual roundoff in its vanishing component. This local SU(2)
-choice is separate from the Lorentzian gauge fixing that removes the
-booster at tetrahedron 1.
+SU(2) invariance preserves the overlap when the phases of the rotated
+spinors are retained. The implementation sets the first spinor exactly to
+$(1,0)^T$ to remove roundoff, leaving only $m_1=s_1$. This local rotation
+is independent of Lorentzian gauge fixing at tetrahedron 1.
 
-The two 3j selection rules then fix $m_2=M-j_1$ and $m_4=-M-m_3$.
-Writing the remaining magnetic vectors for the rotated spinors gives
+The two $3j$ selection rules fix $m_2=M-s_1$ and $m_4=-M-m_3$.
+Writing $\psi_t(m)=\psi_{s_t}(m;z'_t)$ gives two remaining sums,
 
 $$
 \begin{aligned}
-C_i={}&\sqrt{2i+1}\sum_M(-1)^{i+M}
-\begin{pmatrix}j_1&j_2&i\\j_1&M-j_1&-M\end{pmatrix}
-\psi_{j_2}(M-j_1)\\
+C(i;\boldsymbol s,\boldsymbol n)
+={}&\sqrt{d_i}\sum_M(-1)^{i+M}
+\begin{pmatrix}s_1&s_2&i\\s_1&M-s_1&-M\end{pmatrix}
+\psi_2(M-s_1)\\
 &\times\sum_{m_3}
-\begin{pmatrix}j_3&j_4&i\\m_3&-M-m_3&M\end{pmatrix}
-\psi_{j_3}(m_3)\psi_{j_4}(-M-m_3).
+\begin{pmatrix}s_3&s_4&i\\m_3&-M-m_3&M\end{pmatrix}
+\psi_3(m_3)\psi_4(-M-m_3).
 \end{aligned}
 $$
 
-This is the expression evaluated numerically. All sums follow their exact
-magnetic and triangle supports.
+Both sums run over admissible magnetic numbers.
 
 ## Generate magnetic vectors from their peak
 
@@ -161,7 +163,7 @@ $$
 k_0=\operatorname{round}(J|z_0|^2),
 $$
 
-and evaluates its magnitude using logarithms and log-factorials:
+and evaluates its magnitude using logarithms and log-factorials. Its phase follows from the same powers,
 
 $$
 \begin{aligned}
@@ -173,7 +175,7 @@ $$
 \end{aligned}
 $$
 
-Two recurrences generate the rest of the vector:
+The remaining components follow from
 
 $$
 \begin{aligned}
@@ -187,49 +189,25 @@ $$
 The two pole cases have explicit one-component expressions, including their
 spinor phases. The internal default treats a spinor component of magnitude
 at most $10^{-14}$ as zero. Spinors are normalized before the rotation and
-magnetic-vector generation; for vectors constructed from angles this mainly
+magnetic-vector generation. For vectors constructed from angles this mainly
 protects against roundoff. Each complete magnetic vector has unit squared
 norm up to floating-point error.
 
 ## Build the real 3j workspace
 
-The 3j data depend on the four spins, independently of the normals. A
-workspace groups them into blocks labeled by $\mu=2M$. Each block stores:
+The $3j$ data depend only on the four spins. At fixed $\mu=2M$, the first
+factor supplies a row in $i$, including the sign $(-1)^{i+M}$. For
+each $i$ the second factor supplies a row in $m_3$. The
+[Wigner recurrences](wigner-symbols.md) use cyclic column permutations
+to put each variable in the required position without changing the phase.
 
-- the supported intertwiner rows and magnetic index pairs;
-- the signed first factor $(-1)^{i+M}
-  \left(\begin{smallmatrix}j_1&j_2&i\\j_1&M-j_1&-M\end{smallmatrix}\right)$;
-- a real matrix of the second 3j factor, with rows indexed by $i$ and columns
-  by the admissible $m_3$ values.
-
-The [Wigner implementation](wigner-symbols.md) generates whole rows using
-the stable two-sided Schulten–Gordon / Luscombe–Luban construction. It
-propagates minimal-solution ratios inward from both ends, bridges the
-oscillatory region with the three-term recurrence, fixes the magnitude by
-orthogonality, and fixes the
-sign analytically at the upper endpoint. Cyclic column permutations place
-the requested symbols in the recurrence's preferred order without an
-additional phase.
-
-For a row varying $m_2$ at fixed $j_1,j_2,j_3,m_1$, the normalization is
-
-$$
-(2j_1+1)\sum_{m_2}
-\begin{pmatrix}j_1&j_2&j_3\\m_1&m_2&-m_1-m_2\end{pmatrix}^{\!2}=1,
-$$
-
-and the upper-endpoint phase is $(-1)^{j_2-j_3-m_1}$. For a row varying
-$j_1$ at fixed $j_2,j_3,m_2,m_3$, the normalization uses weights $2j_1+1$
-and the upper-endpoint phase is $(-1)^{j_2-j_3+m_2+m_3}$.
-
-To evaluate a block, the code forms the complex products
-$\psi_{j_3}(m_3)\psi_{j_4}(-M-m_3)$, multiplies them by the stored real
-matrix, then weights the result by the signed first factor and
-$\psi_{j_2}(M-j_1)$. Accumulation over blocks completes every $C_i$.
-Workspace construction can distribute independent blocks across CPU threads;
-the production coefficient evaluator accumulates them serially. An internal
-compensated-summation option covers both the matrix row products and the
-final block sum; ordinary production calls leave it disabled.
+The workspace stores the admissible index pairs, the signed first row and
+a real matrix of second factors with indices $(i,m_3)$. Multiplication by
+the complex vector $\psi_3(m_3)\psi_4(-M-m_3)$ evaluates the inner sum.
+The evaluator then multiplies by the signed first factor and $\psi_2(M-s_1)$
+and accumulates the blocks. Workspace construction can distribute independent
+blocks across CPU threads. Production calls evaluate them serially with the
+internal compensated-summation option disabled.
 
 ## Projection normalization and closure
 
@@ -237,11 +215,11 @@ Normalizing the spinors does not normalize their projection onto the
 invariant subspace. The library retains the coefficients as computed, so
 
 $$
-\mathcal N=\sum_i|C_i|^2
+\mathcal N=\sum_i|C(i)|^2
 $$
 
 is generally different from one. A convention with normalized coherent
-intertwiners would replace each vector by $C_i/\sqrt{\mathcal N}$ when
+intertwiners would replace each vector by $C(i)/\sqrt{\mathcal N}$ when
 $\mathcal N>0$. The corresponding vertex would be divided by
 $\prod_{a=1}^{5}\sqrt{\mathcal N_a}$. The implementation applies no such
 final rescaling.
@@ -254,28 +232,35 @@ $$
 
 It provides a geometric diagnostic of the supplied data. The coefficient
 construction remains defined for non-closing data and does not project
-normals onto a closed configuration. The optional closure check computes
-these vectors without changing the angles or the coefficients; its default
-is disabled. Closure alone does not establish the geometry of a Lorentzian
-4-simplex.
+normals onto a closed configuration. The `check_closure` function reports
+all five vectors in
+physical spin units. Enabling `coherent_amplitude.check_closure` requests
+a warning on failure for angle-based calls. Computation continues with the
+supplied data. This check is disabled by default. Closure alone does not
+establish the geometry of a Lorentzian 4-simplex.
+
+The coefficient overload of `compute_coherent_amplitude` accepts five
+finite complex vectors, including zero vectors. Supply every channel of
+each axis in ascending order. This overload skips the geometric check
+and applies the configured $C_1$ threshold.
 
 ## Fuse four coefficient vectors into the boosters
 
 In the conventions above, the coherent amplitude is the bilinear contraction
 
 $$
-A_{\mathrm{coh}}=
-\sum_{i_1,\ldots,i_5} A_{i_1i_2i_3i_4i_5}
-\prod_{a=1}^{5}C_{a,i_a}.
+A_{\mathrm{coh}}(\Delta\ell)=
+\sum_{i_1,\ldots,i_5} A_{i_1i_2i_3i_4i_5}(\Delta\ell)
+\prod_{a=1}^{5}C_a(i_a).
 $$
 
 No coefficient is conjugated during booster filling or the final
 contraction. For tetrahedra 2 through 5, distribute the sums over $i_a$
-into the booster factors:
+into the [weighted boosters](theory.md#factorization-into-a-tensor-network),
 
 $$
 \widetilde B_a(k_a,\boldsymbol\ell_a)
-=\sum_{i_a}C_{a,i_a}B_a(i_a,k_a,\boldsymbol\ell_a),
+=\sum_{i_a}C_a(i_a)B_a(i_a,k_a,\boldsymbol\ell_a),
 \qquad a=2,3,4,5.
 $$
 
@@ -294,19 +279,20 @@ without introducing an approximation.
 
 ## The remaining gauge-fixed coefficient
 
-Tetrahedron 1 has no booster. Its coefficient $C_1$ must instead meet the two
-endpoint 6j factors containing $i_1$, denoted $sjA$ and $sjE$ in the
-[contraction network](contractions.md).
+Tetrahedron 1 has no booster. Its coefficient $C_1$ meets the two
+$6j$ tensors $S_A$ and $S_E$ (called `sjA` and `sjE` in the source).
+The [network](contractions.md) requires the same $i_1$ in both factors.
+Projecting them separately would introduce two independent sums.
 
 The CPU route keeps bounded groups of $i_1$ channels, shares the work common
-to those channels, and weights their final contributions by $C_{1,i_1}$.
+to those channels, and weights their final contributions by $C_1(i_1)$.
 The GPU route eliminates $i_1$ earlier. For each fixed $x$, it forms
 
 $$
 K_x(k_5,k_2,\ell_{25})=
-\sum_{i_1} C_{1,i_1}
-sjA_{x,i_1,k_5,\ell_{25}}
-sjE_{x,i_1,k_2,\ell_{25}}.
+\sum_{i_1} C_1(i_1)
+S_A(x,i_1,k_5,\ell_{25})
+S_E(x,i_1,k_2,\ell_{25}).
 $$
 
 Since both 6j factors are real, two real strided-batched matrix products
@@ -316,26 +302,28 @@ cuTENSOR, followed by a real matrix product acting on the complex components
 and a final kernel restricted to the exact supports. The detailed ordering
 and intermediate indices are described in [Contractions](contractions.md).
 
-Both backends therefore remove four external intertwiner axes before the
-main contraction, while accommodating the additional complex arithmetic.
-Complex values already enter through the fused boosters; the treatment of
-$C_1$ determines where its remaining intertwiner sum is eliminated.
-
 ## Optional truncation of the C1 support
 
-The coherent execution plan can omit channels satisfying
+The shared CPU/GPU setting `coherent_amplitude.pruning_ratio` sets
+$\tau\in[0,1]$, with default $10^{-8}$. The execution plan discards
 
 $$
-|C_{1,i}|<\varepsilon\max_j|C_{1,j}|.
+\mathcal P_\tau=\{i:|C_1(i)|<\tau\max_j|C_1(j)|\}.
 $$
 
-The shared CPU/GPU setting is `coherent_amplitude.pruning_ratio`, with
-default $\varepsilon=10^{-8}$; zero disables this relative threshold.
-Exactly zero coefficients are still skipped. The retained vector is not
-renormalized. This setting affects contraction work associated with $C_1$;
-it does not truncate $C_2$ through $C_5$ or change coefficient generation.
+Zero disables relative pruning. Exactly zero entries can still be skipped.
+The retained vector keeps its original scale, and $C_2,\ldots,C_5$ remain
+unchanged. The CPU saves work on both branches for each discarded channel.
+On the GPU the direct saving concerns the construction of $K_x$ and its inputs.
 
-This is an additional approximation beyond the shell cutoff and quadrature.
-The omitted coefficient norm alone is not a relative error bound on the
-vertex: the associated tensor components and cancellations also matter.
-The exact contraction identity above uses all nonzero coefficients.
+At fixed $\Delta\ell$, let $g_i$ denote the contraction with $i_1=i$
+and the other four vectors included. The exact change from pruning is
+
+$$
+A_{\mathrm{coh}}^{(0)}-A_{\mathrm{coh}}^{(\tau)}
+=\sum_{i\in\mathcal P_\tau}C_1(i)g_i.
+$$
+
+Thus $\tau$ bounds the relative size of the omitted coefficients.
+The relative error in the amplitude also depends on the $g_i$ and on
+cancellation in the full sum.

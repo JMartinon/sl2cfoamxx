@@ -1,636 +1,666 @@
 <!-- SPDX-FileCopyrightText: 2026 Jeremy Martinon -->
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 
-# Booster evaluation
+# Real booster recurrences and shared quadrature
 
-The four-valent booster carries the Lorentzian part of the vertex amplitude.
-The implementation evaluates it through reduced SL(2,C) coupling coefficients
-and a spectral integral, following Eq. (52) of
-[Speziale's *Boosting Wigner's nj-symbols*](https://arxiv.org/pdf/1609.01632).
-The reduced coefficient is denoted $\chi$ in Speziale's Eq. (44), and plays
-the role of Anderson's $X$ after accounting for their different conventions.
-The internal implementation uses the corresponding $\kappa$ coefficient and
-a rescaled quantity called `Z`.
+Each of the four tetrahedra with a booster fixes four representation labels
+$(\rho_t,j_t)$, with $\rho_t=\gamma(j_t+\eta)$ and $\eta=0$ or $1$.
+Use the [local leg order](theory.md) at that tetrahedron.
+A **block** is the collection of coefficients $B_4^\gamma(\boldsymbol j,\boldsymbol\ell;i,k)$
+requested for these labels. The boundary intertwiner $i$, virtual
+intertwiner $k$ and the lifts $\ell_t-j_t$ vary within the block. The leg
+joining the gauge-fixed tetrahedron has zero lift.
 
-For each booster, the four legs are paired as $(1,2)$ and $(3,4)$. A virtual
-SL(2,C) representation $(\rho,k)$ couples each pair. The spectral formulation
-combines coefficients evaluated at the boundary spins with coefficients at
-the extended spins, sums over admissible $k$, and integrates over
-$\rho\in\mathbb R$. Phase and dimension factors connect these coefficients
-to the SU(2) intertwiner normalization used in the [vertex](theory.md).
-
-Direct evaluation of the closed form repeatedly forms large, cancelling
-complex terms. Instead, the library computes a minimal coefficient and
-propagates it through the Lorentz-group recurrence relations of
-[Anderson, Rączka, Rashid, and Winternitz, *Recursion and Symmetry Relations
-for the Clebsch–Gordan Coefficients of the Homogeneous Lorentz
-Group*](https://pubs.aip.org/aip/jmp/article-abstract/11/3/1059/224199/Recursion-and-Symmetry-Relations-for-the-Clebsch?redirectedFrom=fulltext).
-Their Eqs. (19) give three ways to advance a coupled spin, Eqs. (25) cover
-the exceptional diagonals, and Eqs. (29)–(32) connect minimal boundary
-coefficients. The following formulas describe their adaptation as used by
-the implementation, rather than identifying the paper's $X$ directly with
-the stored numerical values.
-
-## From the reduced coefficient to the stored quantity
-
-At fixed representations $(\rho_1,k_1)$, $(\rho_2,k_2)$, and $(\rho,k)$,
-write the varying SU(2) spins as $(J_1,J_2,J)$. On this page **all spins in
-equations are ordinary integer or half-integer spins**; the code represents
-them by doubled integers. In a booster, the external labels are
-$k_1=j_1$, $k_2=j_2$, while the varying spins reach the virtual labels
-$J_1=\ell_1$, $J_2=\ell_2$.
-
-The SU(2) Clebsch–Gordan factor removes all magnetic dependence:
-
-$$
-\langle \rho_1,k_1;J_1m_1,\rho_2,k_2;J_2m_2
-\mid\rho,k;Jm\rangle
-=C^{Jm}_{J_1m_1,J_2m_2}\,\chi(J_1,J_2,J).
-$$
-
-For fixed representation labels, Speziale's Eq. (44) has the form
+[Speziale's spectral representation](references.md#booster-decomposition)
+splits the four legs into the pairs $(1,2)$ and $(3,4)$. At each spectral
+point $(\rho,\nu)$, the same pair table supplies both a boundary value
+$\mathcal F_{12}^{\boldsymbol j}(i)=\mathcal F_{12}(j_1,j_2,i)$ and a lifted value
+$\mathcal F_{12}^{\boldsymbol\ell}(k)=\mathcal F_{12}(\ell_1,\ell_2,k)$.
+The second pair works the same way. With $N_{\mathrm{lift}}=\sum_t(\ell_t-j_t)$,
+the real form of the integral is
 
 $$
 \begin{aligned}
-\chi(J_1,J_2,J)
-={}&\mathcal N(\rho_1,k_1;\rho_2,k_2;\rho,k)\\
-&\times(-1)^{(k_1+k_2+k+J_1+J_2+J)/2}
-\sqrt{d_{J_1}d_{J_2}d_J}\,\kappa(J_1,J_2,J).
-\end{aligned}
+ B_4^\gamma(\boldsymbol j,\boldsymbol\ell;i,k)
+ ={}&
+ \frac{\pi^2}{32}(-1)^{N_{\mathrm{lift}}}
+ \sum_{\nu\geq0}^{\min\{i,k\}}s_\nu
+ \int_{\mathbb R}\,\mathrm{d}\rho\,(\rho^2+\nu^2)
+ \\
+ &\times
+ \mathcal F_{12}^{\boldsymbol j}(i)
+ \mathcal F_{34}^{\boldsymbol j}(i)
+ \mathcal F_{12}^{\boldsymbol\ell}(k)
+ \mathcal F_{34}^{\boldsymbol\ell}(k).
+ \end{aligned}
 $$
 
-Here $d_s=2s+1$. Writing $K=k_1+k_2+k$ and
-$P=\rho_1+\rho_2+\rho$, the representation-dependent factor is
+The nonnegative sectors $\nu$ have the parity of $i$ and $k$, in unit
+steps. The symmetry factor is $s_0=1/2$ and $s_\nu=1$ otherwise.
+The tensor used in the contraction includes the dimension factor
+$\widehat B_{ik}=\sqrt{d_i d_k}\,B_4^\gamma$ with $d_c=2c+1$.
+
+## From one closed seed to a real table
+
+For the first pair let $\nu_1=j_1,\nu_2=j_2$. The indices
+$\boldsymbol J=(J_1,J_2,J)$ are the two current external spins and their coupled spin.
+They obey
 
 $$
-\mathcal N=\frac{x(\rho_1,k_1;\rho_2,k_2;\rho,k)}{4\sqrt{2\pi}}
-\Gamma\!\left(\frac{1-iP+K}{2}\right)
-\Gamma\!\left(\frac{1-iP-K}{2}\right),
+\begin{gathered}
+ J_1-\nu_1,\ J_2-\nu_2,\ J-\nu
+ \in\mathbb Z_{\geq0},\\
+ |J_1-J_2|\leq J\leq J_1+J_2,
+ \qquad
+ J_1+J_2+J\in\mathbb Z.
+ \end{gathered}
 $$
 
-where $x$ is Speziale's representation-dependent phase. Thus
-$\mathcal N$ is constant as the three SU(2) spins vary. Anderson's canonical basis
-has a different phase convention. Its continuous parameter also obeys
-$\rho_{\mathrm A}=2\rho$: the radicand in that paper is
-$J^2+\rho_{\mathrm A}^2/4$. These changes must be made before transferring a
-recurrence to $\kappa$.
-
-The algebraic rule for such a change is simple. If a recurrence reads
-$X(u)=\sum_v a_{uv}X(v)$ and $X(u)=g(u)\kappa(u)$, the transformed coefficient
-is $a_{uv}g(v)/g(u)$. Spin-dependent phases and dimensions therefore change
-the recurrence coefficients; a normalization constant at fixed
-representations cancels.
-
-The implementation additionally distributes the spectral denominator among
-the coefficients. Define
+The recurrence starts at $(j_1,j_2,J_0)$, where
+$J_0=\max(|j_1-j_2|,\nu)$ and $0\le\nu\le j_1+j_2$.
+With the conventions of Section 4, the dimension-scaled reduced coefficient
+$Z$ absorbs half the pair's spectral denominator. Its seed phase
+$\phi_{12}$ cancels between the conjugate boundary coefficient and the
+lifted coefficient. Each unit raising step adds one factor of $\mathrm i$,
 
 $$
-\mathcal D_{12}(\rho,k)
-=\cosh\!\bigl[\pi(\rho_1+\rho_2+\rho)\bigr]
-+\cos\!\bigl[\pi(k_1+k_2+k)\bigr],
-\qquad
-\widetilde\kappa=\frac{\kappa}{\sqrt{\mathcal D_{12}}}.
+ Z(\boldsymbol J)=e^{\mathrm i\phi_{12}}\mathrm i^{q(\boldsymbol J)}
+ \mathcal F_{12}(\boldsymbol J),\qquad
+ q=(J_1-j_1)+(J_2-j_2)+(J-J_0).
 $$
 
-The actual table is
+Only the real table $\mathcal F$ is propagated. Its seed is positive.
+Later coefficients retain their signs, which are essential for cancellations.
+
+At the minimal cell the remaining magnetic sum terminates and the
+Chu–Vandermonde identity evaluates it in closed form. For $h=j_1+j_2$,
+$d=j_1-j_2$ and $N=h-J_0$, define
 
 $$
-Z(J_1,J_2,J)
-=(-1)^{k_1+k_2+J_1+J_2}
-\sqrt{d_{J_1}d_{J_2}d_J}\,
-\widetilde\kappa(J_1,J_2,J).
-$$
-
-Thus `z_to_k_factor` removes the signed dimension factor and returns
-$\widetilde\kappa$, not an unscaled $\kappa$. There are two coefficients for
-each pair in the booster integrand, one at boundary spins and one at virtual
-spins. Their two factors $\mathcal D_{12}^{-1/2}$ supply that pair's complete
-spectral denominator. The second pair supplies $\mathcal D_{34}^{-1}$ in the
-same way.
-
-## Minimal coefficients and logarithmic scaling
-
-The minimal $\kappa$ coefficient consists of a complex Gamma prefactor and a
-finite magnetic sum. In schematic form,
-
-$$
-\kappa_{\min}=P(\rho_1,j_1;\rho_2,j_2;\rho,k,J)
-\sum_{n=n_{\min}}^{n_{\max}} w_n F_n,
-$$
-
-where
-
-$$
-w_n=\begin{pmatrix}j_1&j_2&J\\n&k-n&-k\end{pmatrix},
-$$
-
-$P$ collects the factors independent of $n$, and $F_n$ contains factorial
-and Gamma ratios. This is the minimal configuration of Eq. (48) in the
-working derivation listed in the [references](references.md). The admissible magnetic
-range is
-
-$$
-n_{\min}=\max(-j_1,-j_2+k),\qquad
-n_{\max}=\min(j_1,j_2+k).
-$$
-
-The seed construction is implemented by `kappaMinVec` in
-`src/boosters/B4_function.hpp`. Its magnetic row comes from the normalized
-[Luscombe–Luban 3j recurrence](wigner-symbols.md), implemented in
-`src/wigner/ThreeJRecurrence.hpp`. This SU(2) recurrence prepares one factor
-inside the seed; it is distinct from the Anderson SL(2,C) recurrence that
-propagates the completed seed across $(J_1,J_2,J)$. The magnetic rows depend
-only on discrete labels, so the booster builder reuses them across the
-quadrature nodes of the current computation.
-
-The remaining magnetic terms advance by the ratio
-
-$$
-\frac{F_{n+1}}{F_n}=
-\sqrt{\frac{(j_1-n)(j_2+k-n)}
-{(j_1+n+1)(j_2-k+n+1)}}
-\frac{1+j_1+j_2-k+2n+i(\rho_1-\rho_2+\rho)}
-{1-j_1-j_2-k+2n+i(\rho_1-\rho_2-\rho)}.
-$$
-
-This is the ratio for $F_n$; the 3j weights $w_n$ multiply its successive
-values. Advancing by a ratio avoids a new set of Gamma evaluations for every
-magnetic label.
-
-The seed evaluator separates magnitude from phase throughout:
-
-1. Triangle and magnetic-range checks eliminate forbidden seeds.
-2. Log-factorials and complex log-Gamma values form the prefactor and the
-   first magnetic term.
-3. The first term is scaled to unit magnitude. During the sum, the current
-   term and partial sum are rescaled together when their largest magnitude
-   leaves the interval $[10^{-100},10^{100}]$; the removed scale is accumulated
-   logarithmically.
-4. The final magnitude and phase are reconstructed after summation.
-
-The log-Gamma implementation in `src/wigner/ln_gamma.hpp` uses a nine-term
-Lanczos approximation, reflection, and explicit phase handling. The seed
-absorbs the supplied spectral normalization through
-$\exp(-\texttt{logDen}/2)$, where
-$\texttt{logDen}=\log\mathcal D_{12}$. With
-$h=\pi|\rho_1+\rho_2+\rho|/2$, the denominator is evaluated through
-$\mathcal D_{12}=2\cosh^2h$ for even $k_1+k_2+k$ and
-$\mathcal D_{12}=2\sinh^2h$ for odd $k_1+k_2+k$. Logarithmic evaluation
-avoids forming an overflowing hyperbolic cosine.
-
-All discrete labels remain **doubled integers** through the seed interface,
-3j lookup, and admissibility checks. Physical half-integer values are formed
-only inside floating-point expressions. In particular, a phase with doubled
-exponent $Dq$ is evaluated as
-
-$$
-(-1)^{Dq/2}=i^{Dq}\in\{1,i,-1,-i\},
-$$
-
-so odd doubled labels retain their complex phase exactly.
-
-## The seeded domain and its boundaries
-
-At fixed representation labels, the physical domain is
-
-$$
-J_1=k_1,k_1+1,\ldots,\ell_{1,\max},\qquad
-J_2=k_2,k_2+1,\ldots,\ell_{2,\max},
+\mathcal Q_0
+ =
+ \frac{(2J_0)!}{
+ \sqrt{
+ (J_0+j_1-j_2)!(J_0-j_1+j_2)!
+ (J_0+\nu)!(J_0-\nu)!
+ }}
+ \sqrt{
+ \frac{(2j_1)!(2j_2)!}{
+ d_{J_0}\,N!\,(h+J_0+1)!
+ }}.
 $$
 
 $$
-\max(k,|J_1-J_2|)\le J\le\min(J_{\max},J_1+J_2),
-\qquad J_1+J_2+J\in\mathbb Z.
-$$
-
-For the EPRL booster, only $0\le k\le k_1+k_2$ is needed: the same $k$
-occurs in a coefficient at the minimal external spins $(j_1,j_2)$, and
-cannot exceed their coupled boundary intertwiner. This restriction matters.
-The Anderson paper treats more general representation triples, including
-$k>k_1+k_2$; the production booster does not need to seed that additional
-case.
-
-The initial cell is
-
-$$
-(J_1,J_2,J)=(k_1,k_2,J_0),\qquad
-J_0=\max(k,|k_1-k_2|),
-$$
-
-provided it lies within the requested domain and has the admissible parity.
-The code distinguishes three cases:
-
-| Representation labels | Initial coupled spin | Additional minimal boundary |
-| --- | --- | --- |
-| $\lvert k_1-k_2\rvert\le k\le k_1+k_2$ | $J_0=k$ | The initial cell suffices. |
-| $k_1>k_2+k$ | $J_0=k_1-k_2$ | Increase $J_2$ while decreasing $J$, with $J_1=k_1$. |
-| $k_2>k_1+k$ | $J_0=k_2-k_1$ | Increase $J_1$ while decreasing $J$, with $J_2=k_2$. |
-
-In the second case, the minimal boundary is the segment
-
-$$
-Z(k_1,k_2+n,k_1-k_2-n),
-\qquad n=0,\ldots,k_1-k_2-k.
-$$
-
-All its cells have the same $J_1+J_2+J=2k_1$, so a recurrence that only
-raises this sum cannot generate the segment from its endpoint. A dedicated
-one-step relation does so. Define the real generator factors
-
-$$
-Q_a(s)=\sqrt{(s^2-k_a^2)(s^2+\rho_a^2)},\qquad
-Q(s)=\sqrt{(s^2-k^2)(s^2+\rho^2)},
+\begin{aligned}
+ (a_1,a_2,a_3,a_4)
+ &=\tfrac12\bigl(
+  1+h-\nu,\,
+  1+|d+\nu|,\,
+  1+|d-\nu|,\,
+  1+h+\nu
+ \bigr),\\
+ (b_1,b_2,b_3,b_4)
+ &=\bigl(
+  \rho_1+\rho_2,\,
+  \rho_2-\rho_1,\,
+  \rho_1-\rho_2,\,
+  -\rho_1-\rho_2
+ \bigr).
+ \end{aligned}
 $$
 
 $$
-r_a(s)=\frac{2Q_a(s)}{s},\qquad
-r(s)=\frac{2Q(s)}{s}.
+E_{12,\nu}(\rho)
+ =\prod_{m=1}^{4}
+  \left|
+   \Gamma\!\left(a_m+\frac{\mathrm{i}}{2}(\rho-b_m)\right)
+  \right|,
+ \qquad
+ G_c(\rho)=|\Gamma(1+c+\mathrm{i}\rho)|.
 $$
 
-At their lower representation bound the corresponding $Q$ and $r$ vanish;
-$r(0)$ is set to zero. For a boundary cell $(k_1,v,w)$ with
-$v+w=k_1$, the implemented update is
+The real seed is
 
 $$
-Z(k_1,v+1,w-1)
-=\frac{r(w)}{r_2(v+1)}
-\sqrt{\frac{(v+\tfrac32)w}{(w-\tfrac12)(v+1)}}\,
-Z(k_1,v,w).
+\mathcal F_{12}(j_1,j_2,J_0)
+ =
+ \frac{
+  \sqrt{d_{j_1}d_{j_2}d_{J_0}}\,\mathcal Q_0
+ }{
+  \pi\sqrt2\,
+  |\Gamma(1+j_1+\mathrm{i}\rho_1)
+   \Gamma(1+j_2+\mathrm{i}\rho_2)|
+ }
+ \frac{E_{12,\nu}(\rho)}{G_{J_0}(\rho)}.
 $$
 
-This is the boundary propagation associated with Anderson's Eqs. (29)–(30),
-after the normalization changes above. The code uses the forward form
-when $k\le k_2$ and an algebraically equivalent inverse form when $k_2<k$.
-Exchanging the two external representation labels gives the third case in
-the table. Cells outside the planned maxima are skipped.
+[ClosedKappaSeed.hpp](https://github.com/JMartinon/sl2cfoamxx/blob/main/src/boosters/ClosedKappaSeed.hpp)
+evaluates combined log magnitudes. Combining the Gamma factors before
+evaluation removes apparent singularities in the original denominator.
+The same formulas apply to the second pair after relabelling.
+
+## Combining available predictions
+
+The recurrences of [Anderson, Rączka, Rashid and Winternitz](references.md#lorentz-group-recurrence)
+allow a cell to be reached by raising any of three spins. Let
+$\boldsymbol t$ be the target and $\boldsymbol J=\boldsymbol t-\boldsymbol e_r$
+the centre for branch $r$. Write $F=\mathcal F(\boldsymbol J)$ and
+$F_{-a}=\mathcal F(\boldsymbol J-\boldsymbol e_a)$. After removing the phase,
+that branch predicts
+
+$$
+ v_r=\frac{\alpha_r F-\beta_r F_{-3}-\eta_r F_{-1}-\delta_r F_{-2}}{L_r}.
+$$
+
+The [coefficient formulas](#the-three-general-recurrence-branches) below give the stencil.
+Each usable branch has an admissible centre and nonzero $L_r$. The
+predictions agree in exact arithmetic but inherit different rounding
+errors. Using all available directions limits the amplification that can
+occur when propagating along just one axis. Define
+
+$$
+ Q_a(s)=\sqrt{(s^2-\nu_a^2)(s^2+\rho_a^2)},\qquad
+ (\nu_3,\rho_3)=(\nu,\rho),\quad Q_3=Q.
+$$
+
+With target spin $t_r$ on axis $r$, the energy-weighted update is
+
+$$
+ \mathcal F(\boldsymbol t)=\frac{\sum_r w_r v_r}{\sum_r w_r},
+ \qquad w_r=\frac{Q_r(t_r)^2}{t_r^2(2t_r+1)}.
+$$
+
+A single admissible prediction is used directly. The two external weights
+are independent of the integration node. The coupled weight varies with $\rho$.
+
+The code first fills the minimal boundary and the exceptional zero-spin
+diagonals described below. It protects those values and visits the remaining
+targets in increasing $J_1$, then $J_2$, then $J$. At fixed $\nu$ the
+predecessor addresses and spin-dependent factors are reused across nodes.
+For $n_\nu$ nodes and $N_{\rm cell}$ physical entries, propagation costs
+$O(n_\nu N_{\rm cell})$.
+
+## One Gauss rule per spectral sector
+
+Sharing quadrature nodes makes it possible to evaluate the two tables once
+per node for the entire block. The Gamma recurrence
+$G_J/G_{J-1}=\sqrt{J^2+\rho^2}$ absorbs the square roots in the coupled
+ladder factors. By induction on the table, for $s=(\ell_a,\ell_b,J)$,
+
+$$
+\mathcal F_{ab}(s;\rho,\nu)
+ = C_{ab}(s)\frac{E_{ab,\nu}(\rho)}{G_J(\rho)}P_s^{ab}(\rho),
+ \qquad P_{s_{\min}}^{ab}=1,
+$$
+
+Here $C_{ab}$ is independent of $\rho$ and $P_s^{ab}$ has degree at most
+$(\ell_a-j_a)+(\ell_b-j_b)+J-J_{0,ab}$. Let $I,K$ be the largest requested
+$i,k$ in this block. Factoring out a common positive weight gives
+
+$$
+ \omega_{\nu;I,K}=
+ \frac{E_{12,\nu}^2 E_{34,\nu}^2}{G_I^2 G_K^2}.
+$$
+
+For smaller $i,k$ the remaining ratios are polynomial as well,
+
+$$
+\omega_{\nu;i,k}(\rho)
+ =\omega_{\nu;I,K}(\rho)
+ \prod_{u=i+1}^{I}(u^2+\rho^2)
+ \prod_{v=k+1}^{K}(v^2+\rho^2).
+$$
+
+The products run in unit steps. Including $\rho^2+\nu^2$, a degree
+bound and sufficient Gauss order are
+
+$$
+ D_\nu=2+N_{\rm lift}^{\max}+2I+2K-2J_{0,12}-2J_{0,34},
+ \qquad n_\nu=\left\lceil (D_\nu+1)/2\right\rceil .
+$$
+
+Three lifts can each be at most $\Delta\ell$, hence
+$N_{\rm lift}^{\max}\le 3\Delta\ell$. This determines the order without
+constructing monomial coefficients. Exactness through degree $2n_\nu-1$
+applies in exact arithmetic for the measure used to construct the rule.
+
+## Constructing and applying the rule
+
+1. **Resolve the weight.** On $[-R,R]$ use 16-point Gauss–Legendre panels of width at most two, with breaks near the Gamma centres. These samples approximate the measure used to build the rule. Only the final Gauss nodes require the costly pair recurrences.
+2. **Construct the Jacobi matrix.** In the scaled coordinate $x=\rho/R$, a discrete Stieltjes recurrence produces the diagonal and off-diagonal coefficients. Scaled arithmetic protects the small masses in the tails.
+3. **Reuse neighbouring sectors.** Gamma shapes separated by integer steps are related by $\lvert\Gamma(z+1)\rvert^2=\lvert z\rvert^2\lvert\Gamma(z)\rvert^2$. The code derives sector rules from common parent measures using positive quadratic modifications where applicable.
+4. **Recover the rule.** Eigenvalues give the nodes. Sums of squared orthonormal polynomials give the reciprocal weights. The built-in [tridiagonal solver](https://github.com/JMartinon/sl2cfoamxx/blob/main/src/boosters/B4Tridiagonal.hpp) adapts LAPACK's [DSTERF](references.md#quadrature-and-tridiagonal-eigenvalues).
+5. **Accumulate physical values.** The real tables already contain the Gamma weight. Divide the Gauss weights by that weight in logarithmic form to avoid counting it twice.
+
+The radius used in step 1 is
+
+$$
+\begin{aligned}
+ R={}&
+ \gamma\bigl[\max\{j_1+j_2,j_3+j_4\}+2\eta\bigr]
+ \\
+ &+
+ \max\left\{
+  40,\,
+  \frac{3}{2\pi}
+  \left[
+   22+N_{\mathrm{lift}}^{\max}+2I+2K+2\sum_{a=1}^{4}j_a
+  \right]
+ \right\}.
+ \end{aligned}
+$$
+
+For step 3, multiplying a parent measure by $C[(x-t)^2+s^2]$
+corresponds to a shifted QR factorization
+$\mathsf J_m-(t+\mathrm i s)\mathsf I=\mathsf Q\mathsf U$.
+With positive diagonal in $\mathsf U$ and $[\,\cdot\,]_{m-1}$ denoting the
+leading principal block, the mass and Jacobi matrix become
+
+$$
+ M'_0=C\,U_{00}^2M_0,\qquad
+ \mathsf J'_{m-1}=[\mathsf Q^*\mathsf J_m\mathsf Q]_{m-1}.
+$$
+
+Writing $\mathcal I_\nu$ for the integrand including the Plancherel
+factor, step 5 evaluates
+
+$$
+\int_{\mathbb R}\mathcal I_\nu(\rho)\,\,\mathrm{d}\rho
+ =
+ \int_{\mathbb R}\frac{\mathcal I_\nu(\rho)}{\omega_{\nu;I,K}(\rho)}
+                 \,\omega_{\nu;I,K}(\rho)\,\,\mathrm{d}\rho
+ \simeq
+ \sum_{q=1}^{n_\nu}
+ \frac{\lambda_q}{\omega_{\nu;I,K}(\rho_q)}
+ \mathcal I_\nu(\rho_q).
+$$
+
+At $\nu=0$ opposite nodes can be combined with the sector factor $1/2$
+retained. Finite interval, discretization and floating-point errors remain
+distinct from truncation of the six virtual-spin sums.
+
+[Rule construction](https://github.com/JMartinon/sl2cfoamxx/blob/main/src/boosters/B4AdaptedGaussian.hpp)
+and [booster filling](https://github.com/JMartinon/sl2cfoamxx/blob/main/src/boosters/B4TensorFilling.hpp)
+run on the CPU. Only entries required by the supported network are harvested.
+Their recurrence dependencies can include other cells. In the coherent
+case the boundary vector is contracted during harvesting, reducing the
+complex arrays passed to the [contraction kernels](contractions.md).
 
 ## The three general recurrence branches
 
-For an interior cell, the code uses one of three homogeneous relations,
-each with at most four predecessors. They correspond to Anderson's
-Eqs. (19b), (19c), and (19a), respectively. The equations below are for the
-**stored $Z$**, with the code's $\rho$ convention and all spin-dependent
-rescalings already included.
-
-### Raising the first spin
-
-Write the target as $(p+1,v,w)$. The first branch is
+For compactness, let the predecessor cell be
+$\boldsymbol J=(u,v,w)$, and define
 
 $$
-\begin{aligned}
-L_1 Z(p+1,v,w)={}&i\alpha_1 Z(p,v,w)\\
-&+\beta_1 Q(w)Z(p,v,w-1)\\
-&+\eta_1 Q_1(p)Z(p-1,v,w)\\
-&+\delta_1 Q_2(v)Z(p,v-1,w),
-\end{aligned}
+ S=u+v+w,
+ \qquad
+ a=w+u-v,
+ \qquad
+ b=w-u+v,
+ \qquad
+ c=u+v-w.
 $$
 
-where
+Here $a,b,c$ refer only to the predecessor geometry. They are nonnegative integers for an
+admissible predecessor triangle.
+
+Let $\boldsymbol e_1=(1,0,0)$, $\boldsymbol e_2=(0,1,0)$, and
+$\boldsymbol e_3=(0,0,1)$.
+All three branches have the common form
 
 $$
-L_1=Q_1(p+1)
-\sqrt{\frac{
-(w+p+v+2)(w+p+v+1)(-w+p+v+1)(w+p-v+1)
-}{(2p+1)(2p+3)}},
+ \begin{aligned}
+ L_r Z(\boldsymbol J+\boldsymbol e_r)
+ ={}&
+ \mathrm{i}\alpha_r Z(\boldsymbol J)
+ +\beta_r Z(\boldsymbol J-\boldsymbol e_3)\\
+ &+\eta_r Z(\boldsymbol J-\boldsymbol e_1)
+ +\delta_r Z(\boldsymbol J-\boldsymbol e_2),
+ \qquad r=1,2,3.
+ \end{aligned}
 $$
 
-$$
-\begin{aligned}
-\alpha_1={}&\sqrt{(w-p+v)(w+p+v+1)}\\
-&\times\left[-\frac{(p+1)k\rho}{w}
-+\frac{(w-v)k_1\rho_1}{p}
-+\frac{(p+1)k_2\rho_2}{v}\right],
-\end{aligned}
-$$
+The five coefficients are real for physical arguments.
+Their explicit expressions follow from Anderson et al.'s
+Eqs. (19a)--(19c).
 
-$$
-\beta_1=\frac{p+1}{w}
-\sqrt{(w+p-v)(-w+p+v+1)},
-$$
-
-$$
-\eta_1=\frac{p+1}{p}
-\sqrt{\frac{
-(-w+p+v)(w+p-v)(w-p+v)(w-p+v+1)
-}{(2p+1)(2p-1)}},
-$$
-
-$$
-\delta_1=-\frac{p+1}{v}
-\sqrt{\frac{2v+1}{2v-1}}
-\sqrt{(w+p-v+1)(-w+p+v)}.
-$$
-
-The first predecessor has a purely imaginary coefficient; the other three
-coefficients are real. This is why a real-valued booster can still require
-complex recurrence tables. The signs are part of the $Z$ convention.
-Dropping the factor $i$, or transplanting the paper's coefficients without
-its phase conversion, would define a different recurrence.
-
-### Raising the second spin
-
-The second branch has the predecessor pattern
+### Raising the first external spin
+For the target $(u+1,v,w)$,
 
 $$
 \begin{aligned}
-Z(u,q+1,w)\ \leftarrow\ \{
-&Z(u,q,w),\ Z(u,q,w-1),\\
-&Z(u-1,q,w),\ Z(u,q-1,w)\}.
+ L_1
+ &=
+ Q_1(u+1)
+ \sqrt{\frac{(S+2)(S+1)(c+1)(a+1)}
+ {(2u+1)(2u+3)}},
+ \\
+ \alpha_1
+ &=
+ \sqrt{b(S+1)}
+ \left[
+ -\frac{(u+1)\nu\rho}{w}
+ +\frac{(w-v)\nu_1\rho_1}{u}
+ +\frac{(u+1)\nu_2\rho_2}{v}
+ \right],
+ \\
+ \beta_1
+ &=
+ \frac{u+1}{w}\sqrt{a(c+1)}\,Q(w),
+ \\
+ \eta_1
+ &=
+ \frac{u+1}{u}
+ \sqrt{\frac{cab(b+1)}{(2u+1)(2u-1)}}\,Q_1(u),
+ \\
+ \delta_1
+ &=
+ -\frac{u+1}{v}
+ \sqrt{\frac{2v+1}{2v-1}}
+ \sqrt{(a+1)c}\,Q_2(v).
 \end{aligned}
 $$
 
-Its coefficients follow from the first branch by exchanging the labels of
-external representations 1 and 2 and the corresponding SU(2) axes, and
-**reversing the sign of the imaginary coefficient**. More explicitly,
-apply the first-branch formulas with
-$(p,v)=(q,u)$ and
-$(k_1,\rho_1;k_2,\rho_2)\mapsto(k_2,\rho_2;k_1,\rho_1)$.
-Keep $L_1,\beta_1,\eta_1,\delta_1$ so obtained, but replace
-$i\alpha_1$ with $-i\alpha_1$. The second-step predecessor is now
-$Z(u,q-1,w)$, while the cross-axis predecessor is $Z(u-1,q,w)$.
-This specifies the entire second branch without assuming a symmetry of the
-input spins or spectral labels.
+### Raising the second external spin
+For the target $(u,v+1,w)$,
+
+$$
+\begin{aligned}
+ L_2
+ &=
+ Q_2(v+1)
+ \sqrt{\frac{(S+2)(S+1)(b+1)(c+1)}
+ {(2v+1)(2v+3)}},
+ \\
+ \alpha_2
+ &=
+ \sqrt{a(S+1)}
+ \left[
+ \frac{(v+1)\nu\rho}{w}
+ -\frac{(v+1)\nu_1\rho_1}{u}
+ -\frac{(w-u)\nu_2\rho_2}{v}
+ \right],
+ \\
+ \beta_2
+ &=
+ \frac{v+1}{w}\sqrt{b(c+1)}\,Q(w),
+ \\
+ \eta_2
+ &=
+ -\frac{v+1}{u}
+ \sqrt{\frac{2u+1}{2u-1}}
+ \sqrt{(b+1)c}\,Q_1(u),
+ \\
+ \delta_2
+ &=
+ \frac{v+1}{v}
+ \sqrt{\frac{ca(a+1)b}{(2v+1)(2v-1)}}\,Q_2(v).
+\end{aligned}
+$$
+
+The sign of the imaginary term is included in $\alpha_2$ as written.
 
 ### Raising the coupled spin
-
-For a target $(u,v,t+1)$, the third branch is
-
-$$
-\begin{aligned}
-L_3 Z(u,v,t+1)={}&i\alpha_3 Z(u,v,t)\\
-&+\beta_3 Q(t)Z(u,v,t-1)\\
-&+\eta_3 Q_1(u)Z(u-1,v,t)\\
-&+\delta_3 Q_2(v)Z(u,v-1,t),
-\end{aligned}
-$$
-
-with
-
-$$
-L_3=\frac{Q(t+1)}{2t+1}
-\sqrt{(t+u+v+2)(t+u+v+1)(t+u-v+1)(t-u+v+1)},
-$$
+For the target $(u,v,w+1)$,
 
 $$
 \begin{aligned}
-\alpha_3={}&\sqrt{(t+u+v+1)(-t+u+v)}\\
-&\times\left[\frac{k\rho(u-v)}{t}
-+(t+1)\left(\frac{k_2\rho_2}{v}-\frac{k_1\rho_1}{u}\right)\right],
+ L_3
+ &=
+ \frac{Q(w+1)}{2w+1}
+ \sqrt{(S+2)(S+1)(a+1)(b+1)},
+ \\
+ \alpha_3
+ &=
+ \sqrt{(S+1)c}
+ \left[
+ \frac{\nu\rho(u-v)}{w}
+ +(w+1)
+ \left(\frac{\nu_2\rho_2}{v}
+       -\frac{\nu_1\rho_1}{u}\right)
+ \right],
+ \\
+ \beta_3
+ &=
+ \frac{w+1}{w(2w+1)}
+ \sqrt{abc(c+1)}\,Q(w),
+ \\
+ \eta_3
+ &=
+ \frac{w+1}{u}
+ \sqrt{\frac{2u+1}{2u-1}}
+ \sqrt{a(b+1)}\,Q_1(u),
+ \\
+ \delta_3
+ &=
+ \frac{w+1}{v}
+ \sqrt{\frac{2v+1}{2v-1}}
+ \sqrt{(a+1)b}\,Q_2(v).
 \end{aligned}
 $$
 
-$$
-\beta_3=\frac{t+1}{t(2t+1)}
-\sqrt{(t+u-v)(t-u+v)(-t+u+v)(1-t+u+v)},
-$$
+These formulas are evaluated only for a valid branch.
+A term whose predecessor violates the triangle or parity conditions
+is omitted before its coefficient is evaluated.
+In particular, an absent predecessor is not implemented
+by multiplying a singular coefficient by zero.
+When a quotient such as $\nu_1\rho_1/u$ occurs at
+$u=\nu_1=0$, its boundary value in the guarded expression
+is zero. The same convention applies to the other axes.
+
+## Minimal boundary families
+
+If
+$|\nu_1-\nu_2|\leq\nu\leq\nu_1+\nu_2$,
+the initial cell already has all three spins at their
+representation minima.
+
+If $\nu_1>\nu_2+\nu$, the minimal cells instead form the
+segment
 
 $$
-\eta_3=\frac{t+1}{u}\sqrt{\frac{2u+1}{2u-1}}
-\sqrt{(t+u-v)(1+t-u+v)},
+ (\nu_1,\nu_2+n,\nu_1-\nu_2-n),
+ \qquad
+ n=0,\ldots,\nu_1-\nu_2-\nu.
 $$
 
-$$
-\delta_3=\frac{t+1}{v}\sqrt{\frac{2v+1}{2v-1}}
-\sqrt{(1+t+u-v)(t-u+v)}.
-$$
-
-Only $Q(t+1)$, $Q(t)$, and the term proportional to $\rho$ vary over the
-quadrature nodes. The remaining factors depend on discrete geometry and
-the fixed external representations.
-
-### Combining the admissible branches
-
-The compiler visits $J_1$, then $J_2$, then $J$ in increasing order, with
-unit steps in ordinary-spin notation. It retains every admissible raising
-branch with a nonzero left-hand coefficient. Each reads cells already
-available in that ordering. The traversal leaves initial, minimal-boundary
-and exceptional-diagonal cells intact.
-
-At a target $(t_1,t_2,t_3)=(J_1,J_2,J)$, let $v_r$ be the prediction
-from raising spin $r$ by one. With $(\rho_3,k_3)=(\rho,k)$ the update is
+Define
 
 $$
-w_r = \frac{(t_r^2-k_r^2)(t_r^2+\rho_r^2)}{t_r^2(2t_r+1)}, \qquad
-Z_{\rm out} = \frac{\sum_r w_r v_r}{\sum_r w_r}.
+ r_1(s)=\frac{2Q_1(s)}{s},
+ \qquad
+ r_2(s)=\frac{2Q_2(s)}{s},
+ \qquad
+ r(s)=\frac{2Q(s)}{s}.
 $$
 
-Only active branches enter the sums, so $t_r>k_r$ for every weight
-evaluated here. A single prediction is used directly.
-
-The displayed coefficients apply when their associated predecessor is
-physical. They must not be evaluated literally at every formal boundary.
-For example, when $p-1<k_1$, the term involving $Z(p-1,v,w)$ is absent;
-one must not first evaluate a singular $\eta_1$ and then multiply it by
-zero. Likewise, factors such as $k_1\rho_1/p$ are assigned their boundary
-value zero when $p=k_1=0$. The implementation handles these cases with
-branch and range guards, and keeps zero-filled lower halos for invalid
-predecessor addresses.
-
-## Exceptional diagonals
-
-The three general branches all fail when one SU(2) spin is zero and the
-other two coincide: the triangle is admissible, but lowering any single
-axis destroys it. Anderson's Eqs. (25a)–(25c) instead advance the two equal
-spins together. The executor prepares these diagonals before replaying the
-general recurrence.
-
-For $k=0$, let $z_s=Z(s,s,0)$, starting at
-$s_0=\max(k_1,k_2)$. The implemented three-term diagonal relation is
+Their zero-spin boundary values are assigned zero when
+needed. For $v+w=\nu_1$, the family is propagated by
 
 $$
-\mathcal L_s z_{s+1}=\mathcal H_s z_s-\mathcal P_s z_{s-1},
+ Z(\nu_1,v+1,w-1)
+ =
+ \frac{r(w)}{r_2(v+1)}
+ \sqrt{\frac{(v+\frac32)w}
+ {(w-\frac12)(v+1)}}\,
+ Z(\nu_1,v,w).
 $$
 
-$$
-\mathcal L_s=-\frac{2(s+1)}{\sqrt{(2s+1)(2s+3)}}
-r_1(s+1)r_2(s+1),
-$$
+If $\nu_2>\nu_1+\nu$, the corresponding segment is
 
 $$
-\mathcal P_s=-\frac{2s}{\sqrt{(2s-1)(2s+1)}}r_1(s)r_2(s),
+ (\nu_1+n,\nu_2,\nu_2-\nu_1-n),
+ \qquad
+ n=0,\ldots,\nu_2-\nu_1-\nu,
 $$
+
+with propagation
+
+$$
+ Z(u+1,\nu_2,w-1)
+ =
+ \frac{r(w)}{r_1(u+1)}
+ \sqrt{\frac{(u+\frac32)w}
+ {(w-\frac12)(u+1)}}\,
+ Z(u,\nu_2,w),
+ \qquad u+w=\nu_2.
+$$
+
+These are the minimal-boundary relations following from
+Anderson et al.'s Eqs. (29)--(32), written along the direction
+starting at the seed.
+They are applied only while the target remains physical.
+Equivalent reversed ratios can be used to describe the
+same propagation.
+
+Both transfers preserve $J_1+J_2+J$ and hence the phase level $q$.
+Their real forms therefore follow by replacing $Z$ with
+$\mathcal F$ without changing the displayed factors.
+
+## Exceptional zero-spin diagonals
+
+When one spin vanishes and the other two coincide,
+lowering any single axis destroys the triangle.
+The three general branches therefore cannot construct
+these cells from their usual predecessors.
+Anderson et al.'s Eqs. (25a)--(25c) provide separate recurrences
+that advance the two equal spins simultaneously.
+
+Introduce the sequences
+
+$$
+ \begin{array}{lll}
+ z_s^{(0)}=Z(s,s,0),
+ &\nu=0,
+ &s_0^{(0)}=\max\{\nu_1,\nu_2\},\\
+ z_s^{(1)}=Z(0,s,s),
+ &\nu_1=0,
+ &s_0^{(1)}=\max\{\nu_2,\nu\},\\
+ z_s^{(2)}=Z(s,0,s),
+ &\nu_2=0,
+ &s_0^{(2)}=\max\{\nu_1,\nu\}.
+ \end{array}
+$$
+
+Only sequences satisfying the spin parities are present.
+Their initial values are supplied by the seed or the
+minimal boundary families.
+
+With real $r$ factors as in
+the minimal boundary formulas, all three recurrences
+can be written
+
+$$
+ \mathcal L_s^{(a)}z_{s+1}^{(a)}
+ =
+ \epsilon_a\mathcal H_s^{(a)}z_s^{(a)}
+ -
+ \mathcal P_s^{(a)}z_{s-1}^{(a)},
+ \qquad
+ \epsilon_0=-1,\quad
+ \epsilon_1=\epsilon_2=1.
+$$
+
+Writing $f_s^{(a)}$ for the corresponding sequence of
+$\mathcal F$ values, a diagonal step increases $q$ by two.
+The real recurrence is therefore
+
+$$
+ \mathcal L_s^{(a)}f_{s+1}^{(a)}
+ =
+ -\epsilon_a\mathcal H_s^{(a)}f_s^{(a)}
+ -\mathcal P_s^{(a)}f_{s-1}^{(a)}.
+$$
+
+The coefficient families
+$\mathcal L_s^{(a)},\mathcal H_s^{(a)},\mathcal P_s^{(a)}$
+are unchanged.
+The existing rules for absent predecessors and zero-spin
+quotients also apply to this real form.
+
+For the coupled-spin-zero sequence,
 
 $$
 \begin{aligned}
-\mathcal H_s={}&8s^2+8s+4-4k_1^2-4k_2^2\\
-&+4\rho_1^2+4\rho_2^2-4\rho^2
--\frac{8k_1\rho_1k_2\rho_2}{s(s+1)}.
+ \mathcal L_s^{(0)}
+ &=
+ \frac{2(s+1)}
+ {\sqrt{(2s+1)(2s+3)}}\,
+ r_1(s+1)r_2(s+1),
+ \\
+ \mathcal P_s^{(0)}
+ &=
+ \frac{2s}
+ {\sqrt{(2s-1)(2s+1)}}\,
+ r_1(s)r_2(s),
+ \\
+ \mathcal H_s^{(0)}
+ &=
+ 8s^2+8s+4-4\nu_1^2-4\nu_2^2
+ +4\rho_1^2+4\rho_2^2-4\rho^2
+ \\
+ &\hspace{1cm}
+ -\frac{8\nu_1\rho_1\nu_2\rho_2}{s(s+1)}.
 \end{aligned}
 $$
 
-At the first cell $s=s_0$, the predecessor is absent and
-$\mathcal P_s$ is set to zero before evaluation. At $s=0$, the final
-fraction in $\mathcal H_s$ is also set to zero. In particular, a first
-half-integer cell $s=1/2$ must not trigger the apparent singular denominator
-in $\mathcal P_s$.
-
-The other two dedicated relations fill $Z(0,s,s)$ when $k_1=0$ and
-$Z(s,0,s)$ when $k_2=0$, using the corresponding forms of Anderson's
-Eqs. (25b) and (25c). Their first predecessors are omitted in the same
-way. The boundary and diagonal evaluators also guard divisions by small
-coefficients. These guards are numerical safeguards, not estimates of the
-error in the resulting recurrence table.
-
-## Compiling and replaying the recurrence
-
-The recurrence separates naturally into a discrete traversal and arithmetic
-at the quadrature nodes. `PureGeomCacheZ` records triangle-dependent square
-roots and branch choices. `KappaTapeZ::compile` then includes the fixed
-external $(\rho_1,k_1)$ and $(\rho_2,k_2)$ factors and emits the ordered
-operations needed for one virtual $k$. Consecutive operations with the same
-active branches and external weights are grouped into chunks in dependency
-order. The coupled weight is tabulated for each spin and spectral node.
-
-After division by $L_1$ or its second-branch counterpart, an update has the
-form
+For the first-external-spin-zero sequence,
 
 $$
-Z_{\rm out}
-=i(a\rho+b)Z_1+cQ(J)Z_2+dZ_3+eZ_4.
+\begin{aligned}
+ \mathcal L_s^{(1)}
+ &=
+ \frac{2(s+1)}{2s+1}\,
+ r_2(s+1)r(s+1),
+ \\
+ \mathcal P_s^{(1)}
+ &=
+ \frac{2s}{2s+1}\,
+ r_2(s)r(s),
+ \\
+ \mathcal H_s^{(1)}
+ &=
+ 8s^2+8s+4-4\nu_2^2-4\nu^2
+ -4\rho_1^2+4\rho_2^2+4\rho^2
+ \\
+ &\hspace{1cm}
+ -\frac{8\nu_2\rho_2\nu\rho}{s(s+1)}.
+\end{aligned}
 $$
 
-For the third branch, the stored constants instead give
+For the second-external-spin-zero sequence,
 
 $$
-Z_{\rm out}
-=\frac{i(a\rho+b)Z_1+cQ(J-1)Z_2+dZ_3+eZ_4}{Q(J)},
+\begin{aligned}
+ \mathcal L_s^{(2)}
+ &=
+ \frac{2(s+1)}{2s+1}\,
+ r_1(s+1)r(s+1),
+ \\
+ \mathcal P_s^{(2)}
+ &=
+ \frac{2s}{2s+1}\,
+ r_1(s)r(s),
+ \\
+ \mathcal H_s^{(2)}
+ &=
+ 8s^2+8s+4-4\nu_1^2-4\nu^2
+ +4\rho_1^2-4\rho_2^2+4\rho^2
+ \\
+ &\hspace{1cm}
+ -\frac{8\nu_1\rho_1\nu\rho}{s(s+1)}.
+\end{aligned}
 $$
 
-where $J$ is the target coupled spin. The tape stores $a,b,c,d,e$ and
-addresses; it does not store a separately expanded instruction stream for
-each quadrature node. Per-node lookup arrays supply $Q(J)$, $1/Q(J)$,
-and $Q(J-1)/Q(J)$ over the required spin range.
-
-`KappaFastZ_ExecuteTapeTile` evaluates the minimal seed at each node,
-propagates the minimal boundaries and special diagonals, then replays this
-tape for a tile of 4, 8, or 16 spectral nodes. Each cell stores contiguous
-real lanes followed by contiguous imaginary lanes. For example,
-$i\alpha Z_1$ contributes $-\alpha\operatorname{Im}Z_1$ to the real part
-and $\alpha\operatorname{Re}Z_1$ to the imaginary part. This simple real
-arithmetic can be vectorized across nodes without repeating geometry
-choices inside the lane loop. The paired tables for legs $(1,2)$ and
-$(3,4)$ subsequently provide the booster integrand.
-
-This strategy avoids reevaluating a cancelling closed-form sum at every
-virtual spin. It does not establish unconditional numerical stability for
-all spins, spectral parameters, or cutoffs. Seed cancellation, recurrence
-roundoff, underflow, and the quadrature approximation remain distinct
-limitations; the recurrence does not carry a certified error bound.
-
-## Mapping the spectral integral
-
-The integration variable here is the spectral parameter $\rho$, rather than
-the rapidity in the original group-integral definition. The implementation
-uses
-
-$$
-\rho(\xi)=\rho_c+W\frac{\xi}{\sqrt{1-\xi^2}},
-\qquad -1<\xi<1,
-\qquad
-\frac{d\rho}{d\xi}=\frac{W}{(1-\xi^2)^{3/2}}.
-$$
-
-For the four physical boundary spins of this booster,
-
-$$
-J_{\mathrm{tot}}=j_1+j_2+j_3+j_4,\qquad
-W=\sqrt{(J_{\mathrm{tot}}+4)\max(1,\gamma)}.
-$$
-
-Channels are grouped by their maximum virtual representation label
-$k_{\max}$. For boundary and extended intertwiners $(a,b)$ in ordinary-spin
-units, this maximum is $\min(a,b)$. The integration center is shared by the
-group:
-
-$$
-\rho_c=
-\begin{cases}
-\gamma k_{\max}, & \rho_j=\gamma j,\\
-\gamma(k_{\max}+1), & \rho_j=\gamma(j+1).
-\end{cases}
-$$
-
-The first simplicity prescription is the default. The same chosen
-prescription determines the four external $\rho_j$ values. The integration
-center depends on the group's $k_{\max}$, while the current $k$ still enters
-the spectral measure.
-
-The implementation sums nonnegative virtual labels with the admissible
-parity. With $w_q$ denoting the transformed-interval quadrature weights, each
-node contributes the combined weight
-
-$$
-\omega_q=w_q\frac{W}{(1-\xi_q^2)^{3/2}}
-\left[\rho(\xi_q)^2+k^2\right]s_k,
-\qquad
-s_k=
-\begin{cases}
-\tfrac12,& k=0,\\
-1,& k>0.
-\end{cases}
-$$
-
-The remaining booster phases and dimension factors are applied when the
-recurrence tables are combined.
-
-## A composite 128-node rule
-
-`src/boosters/B4Quadrature.hpp` stores the positive half of a 64-point
-Gauss–Legendre rule. Reflection reconstructs the full rule, which is then
-mapped independently onto $[-1,0]$ and $[0,1]$. Thus the production quadrature
-has **64 nodes on each half interval, 128 nodes in total**:
-
-$$
-\int_{-1}^{1}f(\xi)\,d\xi
-\approx\frac12\sum_{q=1}^{64}v_q
-\left[
-f\!\left(\frac{u_q-1}{2}\right)
-+f\!\left(\frac{u_q+1}{2}\right)
-\right],
-$$
-
-where $(u_q,v_q)$ is the 64-point rule on $[-1,1]$. The nodes avoid the
-endpoints of the spectral map. This is a fixed composite rule, with no
-adaptive refinement or estimated quadrature error. The shell cutoff,
-quadrature approximation, and floating-point evaluation are separate sources
-of numerical error; the computation supplies no certified combined error
-bound.
-
-## Producing only the required booster entries
-
-The preceding 6j support analysis specifies which shell combinations and
-intertwiner channels can contribute to the vertex. Booster construction
-carries those supports forward. It additionally applies local triangle,
-parity, and exact exchange-symmetry checks when constructing its output tasks.
-
-The harvesting stage reads the required cells from both recurrence tables,
-combines boundary and extended coefficients, restores phase and dimension
-factors, and accumulates their quadrature contributions into the output
-tensor. Intermediate recurrence cells may still be needed to reach those
-outputs, even when the cells themselves are never harvested.
-
-For example, harvesting $Z(J_1,J_2,J)$ through the first general branch can
-require $Z(J_1-1,J_2,J)$ and $Z(J_1-2,J_2,J)$ even if neither corresponds to
-a requested booster output. Each predecessor may in turn require earlier
-cells. A reduced recurrence domain must therefore contain the complete
-dependency chain of every harvested entry. Pruning the booster task list
-does not justify setting arbitrary internal $Z$ cells to zero.
-
-The current tape compiler traverses the admissible cells within the planned
-spin maxima; it does not construct a minimal dependency graph separately
-for each harvested output. The useful reductions occur at complementary
-levels: supports eliminate unused output channels and tasks, physical
-minima and maxima bound recurrence storage, and triangle conditions avoid
-nonphysical recurrence updates.
-
-For coherent amplitudes, the producer also sums the boundary-intertwiner
-index against its complex coherent coefficients during harvesting. It
-therefore emits the smaller complex booster tensors used by the
-[coherent contraction](coherent-states.md). Fixed-intertwiner and full-tensor
-calculations retain their respective real booster outputs.
-
-The production booster builders execute on the host using OpenMP and
-vectorization. Their tensors feed the CPU or GPU
-[contraction stage](contractions.md); GPU execution still includes this host
-preparation phase. The division of work and memory lifetimes are described
-in [execution](execution.md).
+At the first step $s=s_0^{(a)}$, the predecessor
+$z_{s-1}^{(a)}$ is absent, so
+$\mathcal P_s^{(a)}$ is set to zero without evaluating
+its displayed expression.
+This is essential for
+$s_0^{(0)}=\tfrac12$, where the formal denominator
+$\sqrt{2s-1}$ vanishes.
+At $s=0$, the quotient in $\mathcal H_s^{(a)}$ is also
+assigned its guarded value zero.
+The signs $\epsilon_a$ arise from
+$R_{\mathrm A}=-\mathrm{i} r$ and the different signs in
+the three exceptional relations.

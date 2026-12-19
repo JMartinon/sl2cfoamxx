@@ -1,0 +1,83 @@
+\documentclass[10pt]{article}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern,amsmath,amssymb,bm,graphicx,booktabs,xcolor,tikz,pgfplots}
+\usepackage[letterpaper,margin=2.1cm]{geometry}
+\usepgfplotslibrary{groupplots}
+\usetikzlibrary{arrows,decorations.markings,arrows.meta,calc}
+\pgfplotsset{compat=1.15}
+\definecolor{benchCPU}{HTML}{0072B2}
+\definecolor{benchGPU}{HTML}{D55E00}
+\definecolor{benchNext}{HTML}{444444}
+\pgfplotsset{
+ benchmark axis/.style={
+   width=.267\textwidth,height=3.7cm,scale only axis,
+   axis line style={black!55},tick style={black!55},
+   tick label style={font=\scriptsize},label style={font=\small},
+   title style={font=\small},grid=major,
+   major grid style={black!10},minor tick num=0,
+   log basis y=10,unbounded coords=jump,
+   scaled ticks=false,legend cell align=left,
+ },
+ bench next/.style={benchNext,only marks,mark=square*,mark size=.8pt},
+ bench cpu/.style={benchCPU,only marks,mark=*,mark size=.8pt},
+ bench gpu/.style={benchGPU,only marks,mark=triangle*,mark size=1pt}
+}
+\definecolor{ccqqqq}{rgb}{0.8,0,0}
+\colorlet{green_6j}{green!15}
+\colorlet{blue_booster}{blue!15}
+\colorlet{grayInter}{black!15}
+\newcommand{\radius}{0.75cm}
+\newcommand{\radiusP}{0.35cm}
+\tikzset{
+ mid arrow/.style={postaction={decorate},decoration={markings,
+    mark=at position 0.5 with {\pgftransformxshift{2pt}\arrow{Stealth[length=7pt,width=8pt]}}}},
+ tensor/.style={circle,draw,line width=2pt,minimum size=2.8cm,inner sep=0pt,font=\Huge},
+ sumBox/.style={rectangle,rounded corners=0.3cm,draw,line width=2pt,
+    minimum width=4cm,minimum height=2cm,inner sep=0pt,fill=white,font=\Huge}
+}
+\newcommand{\mirrorY}[2]{\path let \p1=(#1) in coordinate (#2) at (-\x1,\y1);}
+\newcommand{\foam}{\texttt{sl2cfoam++}}
+\newcommand{\nextfoam}{\texttt{sl2cfoam-next}}
+\newcommand{\ii}{\mathrm i}
+\newcommand{\Dl}{\Delta\ell}
+\newcommand{\sixj}[6]{\begin{Bmatrix}#1&#2&#3\\#4&#5&#6\end{Bmatrix}}
+\newcommand{\panel}[3]{\section*{#1}\begin{center}\begingroup#2\input{#3.tex}\endgroup\end{center}}
+\newcommand{\diagram}[3]{\section*{#1}\begin{center}\resizebox{#2\linewidth}{!}{\input{#3.tex}}\end{center}}
+\begin{document}
+\centering
+\diagram{Figure 1. Booster decomposition}{.6}{figure-01}
+\diagram{Figure 2. Vertex tensor network}{.53}{figure-02}
+\clearpage
+\diagram{Figure 3. CPU contraction tree}{.87}{figure-03}
+\clearpage
+\diagram{Figure 4. Coherent GPU contraction tree}{.62}{figure-04}
+\clearpage
+\panel{Figure 5. Cancellation near zeros}{}{figure-05}
+\panel{Figure 6. Workstation timings}{}{figure-06}
+\clearpage
+\panel{Figure 7. Rescaled coherent amplitudes}{}{figure-07}
+The brown series uses $\Dl=32$ below $\lambda=70$ and $\Dl=40$ thereafter.
+\clearpage
+\panel{Figure 8. Euclidean residuals}{}{figure-08}
+\panel{Table 9. Normalized RMS discrepancy}{\small}{table-09}
+\clearpage
+\panel{Figure 9. Self-energy increments and profiles}{}{figure-09}
+\panel{Table 10. Sampling at $\Dl/K=8/3$}{\small}{table-10}
+{\small Uncertainties describe sampling. The extrapolation and finite-$K$ model introduce separate uncertainty.\par}
+\clearpage
+\panel{Table 1. Local leg order}{}{table-01}
+\panel{Table 2. Wigner tensors}{\renewcommand{\arraystretch}{1.55}}{table-02}
+\panel{Table 3. Dense multiplication counts}{}{table-03}
+\panel{Table 4. Component tests}{\small}{table-04}
+\small Counts and maxima are archived summaries.
+\clearpage
+\panel{Table 5. Total times and speedups}{\small\setlength{\tabcolsep}{4pt}}{table-05}
+\panel{Table 6. CPU stage timings}{\small\setlength{\tabcolsep}{4pt}}{table-06}
+{\small The reference contraction takes 17.8493 h. The displayed 17.9 h uses two rounding steps.\par}
+\panel{Table 7. Contraction orders}{\small}{table-07}
+\panel{Table 8. Athene timings}{\small}{table-08}
+\clearpage
+\panel{Table 11. Saddle coefficients}{\small}{table-11}
+\panel{Table 12. Leading terms}{\small}{table-12}
+\panel{Appendix F.4. Phase calibration}{\small}{phase}
+\end{document}

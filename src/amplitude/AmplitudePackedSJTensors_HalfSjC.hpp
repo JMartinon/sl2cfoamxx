@@ -213,7 +213,7 @@ make_sjC_stored_block_tasks(const AmplitudeInputSupportPlan_HalfSjC& support);
 
 // Packed single-amplitude 6j tensors with half-stored sjC.
 //
-// This derives from PackedAmplitudeSJTensors so existing q-local T1/T3 helpers
+// This derives from PackedAmplitudeSJTensors so existing q-local T1/T2 helpers
 // can keep accepting the packed object as a base reference.
 struct PackedAmplitudeSJTensors_HalfSjC : public PackedAmplitudeSJTensors {
     void allocate_from_support(const AmplitudeInputSupportPlan_HalfSjC& support) {

@@ -49,7 +49,7 @@ struct DeviceCoherentRecurrenceProblem {
 // the j4-independent diagonal term, and its j4 slope.  X and Z are derived
 // from adjacent coupling entries in registers.
 //
-// The recurrence-fused W1/W3 family reserves one additional double per lane
+// The recurrence-fused W1/W2 family reserves one additional double per lane
 // for validity flags after the recurrence finishes.  Occupancy selection
 // accounts for that small extension.
 //
@@ -157,16 +157,16 @@ launch_generate_coherent_sjB_times_B5_operand(
 //
 // with k2 contiguous.  The output is
 //
-//   W3[k2,l23,i2,k3,l25,l24]
+//   W2[k2,l23,i2,k3,l25,l24]
 //
-// with k2 contiguous, exactly as consumed by the cuTENSOR T3 plan.
+// with k2 contiguous, exactly as consumed by the cuTENSOR T2 plan.
 [[nodiscard]] cudaError_t
 launch_generate_coherent_sjD_times_B2_operand(
     const DeviceCoherentRecurrenceProblem& problem,
     std::uint64_t x_index,
     const double* dense_B2,
     std::uint64_t i2_count,
-    double* W3,
+    double* W2,
     std::uint64_t* device_failure_count,
     const RecurrenceLaunchConfig& config,
     cudaStream_t stream) noexcept;

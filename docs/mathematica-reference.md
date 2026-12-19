@@ -46,7 +46,7 @@ The vectors correspond to tensor axes `{i1,i2,i3,i4,i5}` in the
 [canonical recoupling bases](scientific-conventions.md). No conjugation,
 normalization, or additional phase is applied. With pruning disabled, the
 result equals `Fold[Dot, Normal[tensor], Reverse[{C1,C2,C3,C4,C5}]]` for the
-same spins, cutoff, gamma, and simplicity convention. The configured C1 pruning
+same spins, truncation, gamma, and simplicity convention. The configured C1 pruning
 also applies to supplied coefficients, and it does not modify the input lists.
 `"CheckClosure"` applies only to angle-based calls because coefficient vectors
 do not provide normals. Invalid dimensions or nonfinite entries return
@@ -137,7 +137,7 @@ specific workload. Native configuration validation applies to every override.
 | `TensorTag[t]` | Independent `ByteArray` containing the 1024-byte native metadata tag. |
 | `FormatTensor[t]` | Native diagnostic text; `"MaxValues" -> 4096`, `"Precision" -> 17`, `"IncludeMetadata" -> True`. Use `All` for unlimited values. Diagnostic coordinate labels are zero-based. |
 
-Computed tensors record spins, cutoff, gamma, and simplicity convention in
+Computed tensors record spins, truncation, gamma, and simplicity convention in
 `TensorMetadata[t]["Scientific"]`. A general container created from dimensions
 or a Wolfram array has `"Scientific" -> None`. Empty optional paths and absent
 reassociated layouts are also represented by `None`.

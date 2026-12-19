@@ -44,8 +44,8 @@ void FullTensorScalarSupportProfile::add(const FullTensorScalarSupportProfile& o
 {
     q_blocks_seen         += other.q_blocks_seen;
     q_blocks_nonempty_sjC += other.q_blocks_nonempty_sjC;
-    q_blocks_with_T2      += other.q_blocks_with_T2;
-    q_blocks_with_T4      += other.q_blocks_with_T4;
+    q_blocks_with_L      += other.q_blocks_with_L;
+    q_blocks_with_R      += other.q_blocks_with_R;
     q_blocks_accumulated  += other.q_blocks_accumulated;
 
     sum_nk3 += other.sum_nk3;
@@ -55,21 +55,21 @@ void FullTensorScalarSupportProfile::add(const FullTensorScalarSupportProfile& o
 
     T1_seed_values_total += other.T1_seed_values_total;
     T1_seed_values_nnz   += other.T1_seed_values_nnz;
-    T3_seed_values_total += other.T3_seed_values_total;
-    T3_seed_values_nnz   += other.T3_seed_values_nnz;
+    T2_seed_values_total += other.T2_seed_values_total;
+    T2_seed_values_nnz   += other.T2_seed_values_nnz;
 
-    T2_values_total  += other.T2_values_total;
-    T2_values_nnz    += other.T2_values_nnz;
-    T4_values_total  += other.T4_values_total;
-    T4_values_nnz    += other.T4_values_nnz;
-    CT2_values_total += other.CT2_values_total;
-    CT2_values_nnz   += other.CT2_values_nnz;
+    L_values_total  += other.L_values_total;
+    L_values_nnz    += other.L_values_nnz;
+    R_values_total  += other.R_values_total;
+    R_values_nnz    += other.R_values_nnz;
+    D_R_values_total += other.D_R_values_total;
+    D_R_values_nnz   += other.D_R_values_nnz;
 
     T1_triple_terms   += other.T1_triple_terms;
-    T3_triple_terms   += other.T3_triple_terms;
-    T2_dot_terms      += other.T2_dot_terms;
-    T4_dot_terms      += other.T4_dot_terms;
-    CT2_rank1_updates += other.CT2_rank1_updates;
+    T2_triple_terms   += other.T2_triple_terms;
+    L_dot_terms      += other.L_dot_terms;
+    R_dot_terms      += other.R_dot_terms;
+    D_R_rank1_updates += other.D_R_rank1_updates;
     final_dot_terms   += other.final_dot_terms;
 }
 
@@ -77,14 +77,14 @@ void FullTensorPackedContractionL25ScalarProfile::add(const FullTensorPackedCont
 {
     zero_output.add(other.zero_output);
     T1_seed.add(other.T1_seed);
-    T3_seed.add(other.T3_seed);
-    T2_zero.add(other.T2_zero);
-    T2_stack.add(other.T2_stack);
-    T4_zero.add(other.T4_zero);
-    T4_stack.add(other.T4_stack);
-    CT2_zero.add(other.CT2_zero);
+    T2_seed.add(other.T2_seed);
+    L_zero.add(other.L_zero);
+    L_stack.add(other.L_stack);
+    R_zero.add(other.R_zero);
+    R_stack.add(other.R_stack);
+    D_R_zero.add(other.D_R_zero);
     sjC_access.add(other.sjC_access);
-    CT2_scalar.add(other.CT2_scalar);
+    D_R_stack.add(other.D_R_stack);
     final_scalar.add(other.final_scalar);
     total_wall.add(other.total_wall);
     support.add(other.support);
@@ -123,21 +123,21 @@ void FullTensorPackedContractionL25ScalarProfile::print(std::ostream& os) const
     os << "=================================================\n";
     print_phase(zero_output);
     print_phase(T1_seed);
-    print_phase(T3_seed);
-    print_phase(T2_zero);
-    print_phase(T2_stack);
-    print_phase(T4_zero);
-    print_phase(T4_stack);
-    print_phase(CT2_zero);
+    print_phase(T2_seed);
+    print_phase(L_zero);
+    print_phase(L_stack);
+    print_phase(R_zero);
+    print_phase(R_stack);
+    print_phase(D_R_zero);
     print_phase(sjC_access);
-    print_phase(CT2_scalar);
+    print_phase(D_R_stack);
     print_phase(final_scalar);
     print_phase(total_wall);
 
-    const double phase_sum = zero_output.seconds + T1_seed.seconds + T3_seed.seconds
-                           + T2_zero.seconds + T2_stack.seconds
-                           + T4_zero.seconds + T4_stack.seconds
-                           + CT2_zero.seconds + sjC_access.seconds + CT2_scalar.seconds
+    const double phase_sum = zero_output.seconds + T1_seed.seconds + T2_seed.seconds
+                           + L_zero.seconds + L_stack.seconds
+                           + R_zero.seconds + R_stack.seconds
+                           + D_R_zero.seconds + sjC_access.seconds + D_R_stack.seconds
                            + final_scalar.seconds;
 
     os << "\nPhase fractions, using summed per-thread phase time:\n";
@@ -148,22 +148,22 @@ void FullTensorPackedContractionL25ScalarProfile::print(std::ostream& os) const
     };
     print_frac(zero_output);
     print_frac(T1_seed);
-    print_frac(T3_seed);
-    print_frac(T2_zero);
-    print_frac(T2_stack);
-    print_frac(T4_zero);
-    print_frac(T4_stack);
-    print_frac(CT2_zero);
+    print_frac(T2_seed);
+    print_frac(L_zero);
+    print_frac(L_stack);
+    print_frac(R_zero);
+    print_frac(R_stack);
+    print_frac(D_R_zero);
     print_frac(sjC_access);
-    print_frac(CT2_scalar);
+    print_frac(D_R_stack);
     print_frac(final_scalar);
 
     os << "\nSupport / density diagnostics\n";
     os << "-----------------------------\n";
     os << "  q blocks seen              = " << support.q_blocks_seen << "\n";
     os << "  q blocks nonempty sjC      = " << support.q_blocks_nonempty_sjC << "\n";
-    os << "  q blocks with T2           = " << support.q_blocks_with_T2 << "\n";
-    os << "  q blocks with T4           = " << support.q_blocks_with_T4 << "\n";
+    os << "  q blocks with L           = " << support.q_blocks_with_L << "\n";
+    os << "  q blocks with R           = " << support.q_blocks_with_R << "\n";
     os << "  q blocks accumulated       = " << support.q_blocks_accumulated << "\n";
     os << "  CPU q-orbit reduction      = "
        << (used_cpu_q_reflection_orbits ? "enabled" : "logical fallback")
@@ -196,26 +196,26 @@ void FullTensorPackedContractionL25ScalarProfile::print(std::ostream& os) const
     os << "  T1 seed nnz / total        = " << support.T1_seed_values_nnz << " / "
        << support.T1_seed_values_total << " = " << std::fixed << std::setprecision(4)
        << density(support.T1_seed_values_nnz, support.T1_seed_values_total) << "\n";
-    os << "  T3 seed nnz / total        = " << support.T3_seed_values_nnz << " / "
-       << support.T3_seed_values_total << " = " << std::fixed << std::setprecision(4)
-       << density(support.T3_seed_values_nnz, support.T3_seed_values_total) << "\n";
-    os << "  T2 stack nnz / total       = " << support.T2_values_nnz << " / "
-       << support.T2_values_total << " = " << std::fixed << std::setprecision(4)
-       << density(support.T2_values_nnz, support.T2_values_total) << "\n";
-    os << "  T4 stack nnz / total       = " << support.T4_values_nnz << " / "
-       << support.T4_values_total << " = " << std::fixed << std::setprecision(4)
-       << density(support.T4_values_nnz, support.T4_values_total) << "\n";
-    os << "  CT2 stack nnz / total      = " << support.CT2_values_nnz << " / "
-       << support.CT2_values_total << " = " << std::fixed << std::setprecision(4)
-       << density(support.CT2_values_nnz, support.CT2_values_total) << "\n";
+    os << "  T2 seed nnz / total        = " << support.T2_seed_values_nnz << " / "
+       << support.T2_seed_values_total << " = " << std::fixed << std::setprecision(4)
+       << density(support.T2_seed_values_nnz, support.T2_seed_values_total) << "\n";
+    os << "  L stack nnz / total       = " << support.L_values_nnz << " / "
+       << support.L_values_total << " = " << std::fixed << std::setprecision(4)
+       << density(support.L_values_nnz, support.L_values_total) << "\n";
+    os << "  R stack nnz / total       = " << support.R_values_nnz << " / "
+       << support.R_values_total << " = " << std::fixed << std::setprecision(4)
+       << density(support.R_values_nnz, support.R_values_total) << "\n";
+    os << "  D_R stack nnz / total      = " << support.D_R_values_nnz << " / "
+       << support.D_R_values_total << " = " << std::fixed << std::setprecision(4)
+       << density(support.D_R_values_nnz, support.D_R_values_total) << "\n";
 
     os << "\nTerm counters\n";
     os << "-------------\n";
     os << "  T1 triple terms            = " << support.T1_triple_terms << "\n";
-    os << "  T3 triple terms            = " << support.T3_triple_terms << "\n";
-    os << "  T2 dot terms               = " << support.T2_dot_terms << "\n";
-    os << "  T4 dot terms               = " << support.T4_dot_terms << "\n";
-    os << "  CT2 rank-1 row updates     = " << support.CT2_rank1_updates << "\n";
+    os << "  T2 triple terms            = " << support.T2_triple_terms << "\n";
+    os << "  L dot terms               = " << support.L_dot_terms << "\n";
+    os << "  R dot terms               = " << support.R_dot_terms << "\n";
+    os << "  D_R rank-1 row updates     = " << support.D_R_rank1_updates << "\n";
     os << "  final dot terms            = " << support.final_dot_terms << "\n";
 }
 
@@ -232,7 +232,7 @@ void FullTensorPackedContractionL25ScalarWorkspace::ensure_seed_caches(const Ful
     const std::size_t L45 = support.l45.size();
 
     T1_cache.resize(L25 * L35 * K4d * L45 * I5);
-    T3_cache.resize(L25 * L24 * L23 * K3d * I2);
+    T2_cache.resize(L25 * L24 * L23 * K3d * I2);
 }
 
 FullTensorReflectionCompactWeightedProgressBar::FullTensorReflectionCompactWeightedProgressBar(
@@ -241,7 +241,6 @@ FullTensorReflectionCompactWeightedProgressBar::FullTensorReflectionCompactWeigh
     : total_work_(total_work),
           options_(std::move(options)),
           done_(0),
-          eta_done_(0),
           started_(false),
           interactive_(false),
           owns_interactive_line_(false)
@@ -283,7 +282,6 @@ void FullTensorReflectionCompactWeightedProgressBar::start() noexcept
     }
     try {
         done_.store(0, std::memory_order_relaxed);
-        eta_done_.store(0, std::memory_order_relaxed);
         {
             std::lock_guard wake_lock(wake_mutex_);
             stop_requested_ = false;
@@ -322,7 +320,6 @@ void FullTensorReflectionCompactWeightedProgressBar::reset() noexcept
     try {
         const auto now = clock::now();
         done_.store(0, std::memory_order_relaxed);
-        eta_done_.store(0, std::memory_order_relaxed);
         rate_start_time_ = now;
         eta_estimator_.reset();
         next_plain_milestone_ = 1;
@@ -402,20 +399,10 @@ void FullTensorReflectionCompactWeightedProgressBar::monitor_loop() noexcept
     if (force_done) {
         return Snapshot{done, elapsed, 0.0, false};
     }
-    const std::uint64_t independent_eta_total =
-        eta_total_work_.load(std::memory_order_relaxed);
-    const std::uint64_t eta_total = independent_eta_total != 0
-        ? independent_eta_total
-        : total_work_;
-    const std::uint64_t eta_done = independent_eta_total != 0
-        ? std::min(
-              eta_done_.load(std::memory_order_relaxed),
-              independent_eta_total)
-        : done;
     const sl2cfoamxx::detail::ProgressEtaEstimate eta =
         eta_estimator_.estimate(
-            eta_done,
-            eta_total,
+            done,
+            total_work_,
             rate_elapsed,
             options_.eta_min_elapsed_seconds,
             options_.eta_min_fraction,
@@ -1062,7 +1049,7 @@ void build_full_T1_seed_panel_scalar_profiled(
     profile.T1_seed.approx_flops += 4.0L * static_cast<long double>(local_terms);
 }
 
-void build_full_T3_seed_panel_scalar_profiled(
+void build_full_T2_seed_panel_scalar_profiled(
     const FullTensorInputSupportPlan& support,
     const PackedFullTensorSJTensors& sj,
     const PackedFullTensorBoosters& B,
@@ -1074,7 +1061,7 @@ void build_full_T3_seed_panel_scalar_profiled(
     FullTensorPackedContractionL25ScalarProfile& profile,
     const FullTensorPackedContractionL25ScalarOptions& opt)
 {
-    FullTensorScalarScopedTimer timer(profile.T3_seed);
+    FullTensorScalarScopedTimer timer(profile.T2_seed);
 
     const std::size_t X   = support.channels.xvals.size();
     const std::size_t I2  = support.channels.i2.size();
@@ -1085,7 +1072,7 @@ void build_full_T3_seed_panel_scalar_profiled(
 
     assert(seed != nullptr);
     full_scalar_profile_zero(seed, L23 * K3d * I2);
-    profile.support.T3_seed_values_total += static_cast<std::uint64_t>(L23 * K3d * I2);
+    profile.support.T2_seed_values_total += static_cast<std::uint64_t>(L23 * K3d * I2);
 
     const std::size_t sjE_block = idx3(ii1, ix, il25, X, L25);
     const Range1D& r_sjE = support.sjE.blocks[sjE_block];
@@ -1130,9 +1117,9 @@ void build_full_T3_seed_panel_scalar_profiled(
         }
     }
 
-    profile.support.T3_triple_terms += local_terms;
-    profile.support.T3_seed_values_nnz += local_nnz;
-    profile.T3_seed.approx_flops += 4.0L * static_cast<long double>(local_terms);
+    profile.support.T2_triple_terms += local_terms;
+    profile.support.T2_seed_values_nnz += local_nnz;
+    profile.T2_seed.approx_flops += 4.0L * static_cast<long double>(local_terms);
 }
 
 void build_full_seed_caches_l25_scalar_profiled(
@@ -1156,7 +1143,7 @@ void build_full_seed_caches_l25_scalar_profiled(
     const std::size_t L45 = support.l45.size();
 
     const std::size_t T1_seed_size = K4d * L45 * I5;
-    const std::size_t T3_seed_size = L23 * K3d * I2;
+    const std::size_t T2_seed_size = L23 * K3d * I2;
 
     for (std::size_t il25 = 0; il25 < L25; ++il25) {
         for (std::size_t il35 = 0; il35 < L35; ++il35) {
@@ -1169,12 +1156,12 @@ void build_full_seed_caches_l25_scalar_profiled(
         }
 
         for (std::size_t il24 = 0; il24 < L24; ++il24) {
-            double* B4FULL_RESTRICT T3_seed =
-                ws.T3_cache.data() + (il25 * L24 + il24) * T3_seed_size;
+            double* B4FULL_RESTRICT T2_seed =
+                ws.T2_cache.data() + (il25 * L24 + il24) * T2_seed_size;
 
-            build_full_T3_seed_panel_scalar_profiled(
+            build_full_T2_seed_panel_scalar_profiled(
                 support, sj, B, ii1, ix, il24, il25,
-                T3_seed, profile, opt);
+                T2_seed, profile, opt);
         }
     }
 }
@@ -1939,7 +1926,7 @@ void flush_full_tensor_triangular_batched_lr(
     batch.clear();
 }
 
-bool build_full_T2_l25_stack_reassociated_profiled(
+bool build_full_L_l25_stack_reassociated_profiled(
     const FullTensorInputSupportPlan& support,
     const PackedFullTensorBoosters& B,
     const FullTensorPackedContractionL25ScalarWorkspace& seed_ws,
@@ -1948,7 +1935,7 @@ bool build_full_T2_l25_stack_reassociated_profiled(
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4FULL_RESTRICT T2_row,
+    double* B4FULL_RESTRICT L_row,
     FullTensorPackedContractionL25ScalarProfile& profile,
     const FullTensorPackedContractionL25ScalarOptions& opt)
 {
@@ -1966,21 +1953,21 @@ bool build_full_T2_l25_stack_reassociated_profiled(
     const std::size_t K4  = nk4 * L25;
 
     {
-        FullTensorScalarScopedTimer timer(profile.T2_zero);
-        full_scalar_profile_zero(T2_row, K4 * N);
+        FullTensorScalarScopedTimer timer(profile.L_zero);
+        full_scalar_profile_zero(L_row, K4 * N);
     }
 
-    profile.support.T2_values_total += static_cast<std::uint64_t>(K4 * N);
+    profile.support.L_values_total += static_cast<std::uint64_t>(K4 * N);
 
     const std::size_t T1_seed_size = K4d * L45 * I5;
-    local_ws.T2_B4_panel.resize(L45 * I4);
+    local_ws.L_B4_panel.resize(L45 * I4);
 
     bool any = false;
     std::uint64_t local_terms = 0;
     std::uint64_t local_nnz = 0;
 
     {
-        FullTensorScalarScopedTimer timer(profile.T2_stack);
+        FullTensorScalarScopedTimer timer(profile.L_stack);
 
         // B4(i4,l45) depends on k4, l24 and l34, but not on l25.  Keep k4
         // outside the l25 loop so this small support-aware panel is packed once
@@ -1988,7 +1975,7 @@ bool build_full_T2_l25_stack_reassociated_profiled(
         for (std::size_t jb = 0; jb < nk4; ++jb) {
             const std::size_t ik4 = static_cast<std::size_t>(rC.j_begin) + jb;
 
-            std::fill(local_ws.T2_B4_panel.begin(), local_ws.T2_B4_panel.end(), 0.0);
+            std::fill(local_ws.L_B4_panel.begin(), local_ws.L_B4_panel.end(), 0.0);
             for (std::size_t ii4 = 0; ii4 < I4; ++ii4) {
                 const std::size_t B4_block = idx4(ii4, ik4, il24, il34, K4d, L24, L34);
                 const Range1D& r_B4 = support.B4.blocks[B4_block];
@@ -2001,20 +1988,20 @@ bool build_full_T2_l25_stack_reassociated_profiled(
                                static_cast<std::uint64_t>(I5) *
                                static_cast<std::uint64_t>(L25);
                 for (std::size_t il45 = r_B4.begin; il45 < r_B4.end; ++il45) {
-                    local_ws.T2_B4_panel[il45 * I4 + ii4] = B4_base[il45 - r_B4.begin];
+                    local_ws.L_B4_panel[il45 * I4 + ii4] = B4_base[il45 - r_B4.begin];
                 }
             }
 
             for (std::size_t il25 = 0; il25 < L25; ++il25) {
                 const double* B4FULL_RESTRICT T1_seed =
                     seed_ws.T1_cache.data() + (il25 * L35 + il35) * T1_seed_size;
-                double* B4FULL_RESTRICT row = T2_row + (il25 * nk4 + jb) * N;
+                double* B4FULL_RESTRICT row = L_row + (il25 * nk4 + jb) * N;
 
-                // T2_row(i4,i5) += B4(i4,l45) * T1(l45,i5).
+                // L_row(i4,i5) += B4(i4,l45) * T1(l45,i5).
                 // For fixed l45 and i5, the ii4 loop is contiguous in the
                 // resident row-major panel n = ii4 + I4*ii5.
                 for (std::size_t il45 = 0; il45 < L45; ++il45) {
-                    const double* B4FULL_RESTRICT k4_col = local_ws.T2_B4_panel.data() + il45 * I4;
+                    const double* B4FULL_RESTRICT k4_col = local_ws.L_B4_panel.data() + il45 * I4;
                     for (std::size_t ii5 = 0; ii5 < I5; ++ii5) {
                         const double t1 = T1_seed[L45 * (ik4 + K4d * ii5) + il45];
                         if (t1 == 0.0) {
@@ -2043,7 +2030,7 @@ bool build_full_T2_l25_stack_reassociated_profiled(
 
     if (!opt.count_stack_nnz) {
         for (std::size_t i = 0; i < K4 * N; ++i) {
-            if (T2_row[i] != 0.0) {
+            if (L_row[i] != 0.0) {
                 any = true;
                 break;
             }
@@ -2052,14 +2039,14 @@ bool build_full_T2_l25_stack_reassociated_profiled(
         any = (local_nnz != 0);
     }
 
-    profile.support.T2_dot_terms += local_terms;
-    profile.support.T2_values_nnz += local_nnz;
-    profile.T2_stack.approx_flops += 2.0L * static_cast<long double>(local_terms);
+    profile.support.L_dot_terms += local_terms;
+    profile.support.L_values_nnz += local_nnz;
+    profile.L_stack.approx_flops += 2.0L * static_cast<long double>(local_terms);
 
     return any;
 }
 
-bool build_full_T4_l25_stack_reassociated_profiled(
+bool build_full_R_l25_stack_reassociated_profiled(
     const FullTensorInputSupportPlan& support,
     const PackedFullTensorBoosters& B,
     const FullTensorPackedContractionL25ScalarWorkspace& seed_ws,
@@ -2068,7 +2055,7 @@ bool build_full_T4_l25_stack_reassociated_profiled(
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4FULL_RESTRICT T4_row,
+    double* B4FULL_RESTRICT R_row,
     FullTensorPackedContractionL25ScalarProfile& profile,
     const FullTensorPackedContractionL25ScalarOptions& opt)
 {
@@ -2086,29 +2073,29 @@ bool build_full_T4_l25_stack_reassociated_profiled(
     const std::size_t K3  = nk3 * L25;
 
     {
-        FullTensorScalarScopedTimer timer(profile.T4_zero);
-        full_scalar_profile_zero(T4_row, K3 * M);
+        FullTensorScalarScopedTimer timer(profile.R_zero);
+        full_scalar_profile_zero(R_row, K3 * M);
     }
 
-    profile.support.T4_values_total += static_cast<std::uint64_t>(K3 * M);
+    profile.support.R_values_total += static_cast<std::uint64_t>(K3 * M);
 
-    const std::size_t T3_seed_size = L23 * K3d * I2;
-    local_ws.T4_B3_panel.resize(L23 * I3);
-    local_ws.T4_T3_col.resize(I2);
+    const std::size_t T2_seed_size = L23 * K3d * I2;
+    local_ws.R_B3_panel.resize(L23 * I3);
+    local_ws.R_T2_col.resize(I2);
 
     bool any = false;
     std::uint64_t local_terms = 0;
     std::uint64_t local_nnz = 0;
 
     {
-        FullTensorScalarScopedTimer timer(profile.T4_stack);
+        FullTensorScalarScopedTimer timer(profile.R_stack);
 
         // B3(i3,l23) depends on k3, l34 and l35, but not on l25.  Hoist
         // support lookup and packing so all l25 rows share one packed panel.
         for (std::size_t ib = 0; ib < nk3; ++ib) {
             const std::size_t ik3 = static_cast<std::size_t>(rC.i_begin) + ib;
 
-            std::fill(local_ws.T4_B3_panel.begin(), local_ws.T4_B3_panel.end(), 0.0);
+            std::fill(local_ws.R_B3_panel.begin(), local_ws.R_B3_panel.end(), 0.0);
             for (std::size_t ii3 = 0; ii3 < I3; ++ii3) {
                 const std::size_t B3_block = idx4(ii3, ik3, il34, il35, K3d, L34, L35);
                 const Range1D& r_B3 = support.B3.blocks[B3_block];
@@ -2121,24 +2108,24 @@ bool build_full_T4_l25_stack_reassociated_profiled(
                                static_cast<std::uint64_t>(I2) *
                                static_cast<std::uint64_t>(L25);
                 for (std::size_t il23 = r_B3.begin; il23 < r_B3.end; ++il23) {
-                    local_ws.T4_B3_panel[il23 * I3 + ii3] = B3_base[il23 - r_B3.begin];
+                    local_ws.R_B3_panel[il23 * I3 + ii3] = B3_base[il23 - r_B3.begin];
                 }
             }
 
             for (std::size_t il25 = 0; il25 < L25; ++il25) {
-                const double* B4FULL_RESTRICT T3_seed =
-                    seed_ws.T3_cache.data() + (il25 * L24 + il24) * T3_seed_size;
-                double* B4FULL_RESTRICT row = T4_row + (il25 * nk3 + ib) * M;
+                const double* B4FULL_RESTRICT T2_seed =
+                    seed_ws.T2_cache.data() + (il25 * L24 + il24) * T2_seed_size;
+                double* B4FULL_RESTRICT row = R_row + (il25 * nk3 + ib) * M;
 
-                // T4_row(i2,i3) += T3(i2,l23) * B3(i3,l23).
+                // R_row(i2,i3) += T2(i2,l23) * B3(i3,l23).
                 // For fixed l23 and i3, the ii2 loop is contiguous in
                 // m = ii2 + I2*ii3.
                 for (std::size_t il23 = 0; il23 < L23; ++il23) {
                     for (std::size_t ii2 = 0; ii2 < I2; ++ii2) {
-                        local_ws.T4_T3_col[ii2] = T3_seed[L23 * (ik3 + K3d * ii2) + il23];
+                        local_ws.R_T2_col[ii2] = T2_seed[L23 * (ik3 + K3d * ii2) + il23];
                     }
                     for (std::size_t ii3 = 0; ii3 < I3; ++ii3) {
-                        const double k3 = local_ws.T4_B3_panel[il23 * I3 + ii3];
+                        const double k3 = local_ws.R_B3_panel[il23 * I3 + ii3];
                         if (k3 == 0.0) {
                             continue;
                         }
@@ -2147,7 +2134,7 @@ bool build_full_T4_l25_stack_reassociated_profiled(
 #pragma omp simd
 #endif
                         for (std::size_t ii2 = 0; ii2 < I2; ++ii2) {
-                            out[ii2] += local_ws.T4_T3_col[ii2] * k3;
+                            out[ii2] += local_ws.R_T2_col[ii2] * k3;
                         }
                     }
                 }
@@ -2165,7 +2152,7 @@ bool build_full_T4_l25_stack_reassociated_profiled(
 
     if (!opt.count_stack_nnz) {
         for (std::size_t i = 0; i < K3 * M; ++i) {
-            if (T4_row[i] != 0.0) {
+            if (R_row[i] != 0.0) {
                 any = true;
                 break;
             }
@@ -2174,18 +2161,18 @@ bool build_full_T4_l25_stack_reassociated_profiled(
         any = (local_nnz != 0);
     }
 
-    profile.support.T4_dot_terms += local_terms;
-    profile.support.T4_values_nnz += local_nnz;
-    profile.T4_stack.approx_flops += 2.0L * static_cast<long double>(local_terms);
+    profile.support.R_dot_terms += local_terms;
+    profile.support.R_values_nnz += local_nnz;
+    profile.R_stack.approx_flops += 2.0L * static_cast<long double>(local_terms);
 
     return any;
 }
 
-void build_full_D4_l25_stack_reassociated_profiled(
+void build_full_D_R_l25_stack_reassociated_profiled(
     const Range2D& rC,
     const double* B4FULL_RESTRICT C_base,
-    const double* B4FULL_RESTRICT T4_row,
-    double* B4FULL_RESTRICT D4_row,
+    const double* B4FULL_RESTRICT R_row,
+    double* B4FULL_RESTRICT D_R_row,
     std::size_t L25,
     std::size_t M,
     FullTensorPackedContractionL25ScalarProfile& profile,
@@ -2204,37 +2191,36 @@ void build_full_D4_l25_stack_reassociated_profiled(
         nk4 <= static_cast<std::size_t>(std::numeric_limits<int>::max()) &&
         M <= static_cast<std::size_t>(std::numeric_limits<int>::max());
     const bool use_vendor_blas =
-        opt.use_vendor_blas_CT2 && blas_dims_fit &&
+        opt.use_vendor_blas_D_R && blas_dims_fit &&
         nk3 != 0 && nk4 != 0 && M != 0 && L25 != 0 &&
-        dense_flops_ld >= static_cast<long double>(opt.vendor_blas_CT2_min_flops);
+        dense_flops_ld >= static_cast<long double>(opt.vendor_blas_D_R_min_flops);
 
     // Every l25 slice is fully overwritten by beta=0 DGEMM.  The scalar
     // fallback accumulates with += and therefore retains the explicit zero.
     if (!use_vendor_blas) {
-        FullTensorScalarScopedTimer timer(profile.CT2_zero);
-        full_scalar_profile_zero(D4_row, K4 * M);
+        FullTensorScalarScopedTimer timer(profile.D_R_zero);
+        full_scalar_profile_zero(D_R_row, K4 * M);
     }
 
-    // Reuse the CT2 support counters for the reassociated D4 intermediate.
-    profile.support.CT2_values_total += static_cast<std::uint64_t>(K4 * M);
+    profile.support.D_R_values_total += static_cast<std::uint64_t>(K4 * M);
 
     std::uint64_t local_updates = 0;
     {
-        FullTensorScalarScopedTimer timer(profile.CT2_scalar);
+        FullTensorScalarScopedTimer timer(profile.D_R_stack);
 
         if (use_vendor_blas) {
             // C is column-major [nk3,nk4], which is the same byte layout as a
-            // row-major [nk4,nk3] C^T.  T4 and D4 are row-major by construction,
+            // row-major [nk4,nk3] C^T.  R and D_R are row-major by construction,
             // so every l25 slice is a zero-pack DGEMM.
             for (std::size_t il25 = 0; il25 < L25; ++il25) {
-                const double* t4 = T4_row + il25 * nk3 * M;
-                double* d4 = D4_row + il25 * nk4 * M;
+                const double* R_slice = R_row + il25 * nk3 * M;
+                double* D_R_slice = D_R_row + il25 * nk4 * M;
                 cblas_dgemm(
                     CblasRowMajor, CblasNoTrans, CblasNoTrans,
                     static_cast<int>(nk4), static_cast<int>(M), static_cast<int>(nk3),
                     1.0, C_base, static_cast<int>(nk3),
-                    t4, static_cast<int>(M),
-                    0.0, d4, static_cast<int>(M));
+                    R_slice, static_cast<int>(M),
+                    0.0, D_R_slice, static_cast<int>(M));
             }
             local_updates = static_cast<std::uint64_t>(L25) *
                             static_cast<std::uint64_t>(nk4) *
@@ -2243,20 +2229,20 @@ void build_full_D4_l25_stack_reassociated_profiled(
         } else {
             for (std::size_t il25 = 0; il25 < L25; ++il25) {
                 for (std::size_t jb = 0; jb < nk4; ++jb) {
-                    double* B4FULL_RESTRICT drow = D4_row + (il25 * nk4 + jb) * M;
+                    double* B4FULL_RESTRICT drow = D_R_row + (il25 * nk4 + jb) * M;
 
                     for (std::size_t ib = 0; ib < nk3; ++ib) {
                         const double c = C_base[ib + nk3 * jb];
                         if (c == 0.0) {
                             continue;
                         }
-                        const double* B4FULL_RESTRICT t4row = T4_row + (il25 * nk3 + ib) * M;
+                        const double* B4FULL_RESTRICT R_src = R_row + (il25 * nk3 + ib) * M;
                         local_updates += static_cast<std::uint64_t>(M);
 #ifdef _OPENMP
 #pragma omp simd
 #endif
                         for (std::size_t m = 0; m < M; ++m) {
-                            drow[m] += c * t4row[m];
+                            drow[m] += c * R_src[m];
                         }
                     }
                 }
@@ -2264,23 +2250,23 @@ void build_full_D4_l25_stack_reassociated_profiled(
         }
     }
 
-    profile.support.CT2_rank1_updates += local_updates;
-    profile.CT2_scalar.approx_flops += 2.0L * static_cast<long double>(local_updates);
+    profile.support.D_R_rank1_updates += local_updates;
+    profile.D_R_stack.approx_flops += 2.0L * static_cast<long double>(local_updates);
 
-    if (opt.count_CT2_nnz) {
+    if (opt.count_D_R_nnz) {
         std::uint64_t local_nnz = 0;
         for (std::size_t i = 0; i < K4 * M; ++i) {
-            if (D4_row[i] != 0.0) {
+            if (D_R_row[i] != 0.0) {
                 ++local_nnz;
             }
         }
-        profile.support.CT2_values_nnz += local_nnz;
+        profile.support.D_R_values_nnz += local_nnz;
     }
 }
 
 void append_q_block_to_full_tensor_triangular_batched_lr_reassociated(
-    const double* B4FULL_RESTRICT D4_row,
-    const double* B4FULL_RESTRICT T2_row,
+    const double* B4FULL_RESTRICT D_R_row,
+    const double* B4FULL_RESTRICT L_row,
     std::size_t K,
     std::size_t M,
     const FullTensorTriangularReverseColumnMap& reverse_map,
@@ -2301,20 +2287,20 @@ void append_q_block_to_full_tensor_triangular_batched_lr_reassociated(
 
     const std::size_t p0 = batch.p_used;
 
-    // Pack D4 rows into column-major L_batch[p,m].
+    // Pack D_R rows into column-major L_batch[p,m].
     for (std::size_t m = 0; m < M; ++m) {
         double* B4FULL_RESTRICT dst = batch.L.data() + p0 + batch.p_cap * m;
         for (std::size_t p = 0; p < K; ++p) {
-            dst[p] = D4_row[p * M + m];
+            dst[p] = D_R_row[p * M + m];
         }
     }
 
-    // Pack T2 rows into the reflected column order Rperm[p,s].
+    // Pack L rows into the reflected column order Rperm[p,s].
     for (std::size_t s = 0; s < M; ++s) {
         const std::size_t n = reverse_map.s_to_n[s];
         double* B4FULL_RESTRICT dst = batch.Rperm.data() + p0 + batch.p_cap * s;
         for (std::size_t p = 0; p < K; ++p) {
-            dst[p] = T2_row[p * M + n];
+            dst[p] = L_row[p * M + n];
         }
     }
 
@@ -2322,8 +2308,8 @@ void append_q_block_to_full_tensor_triangular_batched_lr_reassociated(
 }
 
 void append_q_orbit_to_full_tensor_triangular_batched_lr_reassociated(
-    const double* B4FULL_RESTRICT D4_row,
-    const double* B4FULL_RESTRICT T2_row,
+    const double* B4FULL_RESTRICT D_R_row,
+    const double* B4FULL_RESTRICT L_row,
     std::size_t K,
     std::size_t M,
     const FullTensorTriangularReverseColumnMap& reverse_map,
@@ -2334,7 +2320,7 @@ void append_q_orbit_to_full_tensor_triangular_batched_lr_reassociated(
 {
     if (orbit_kind == FullTensorQOrbitKind::Unpaired) {
         append_q_block_to_full_tensor_triangular_batched_lr_reassociated(
-            D4_row, T2_row, K, M, reverse_map, batch, B_upper, profile);
+            D_R_row, L_row, K, M, reverse_map, batch, B_upper, profile);
         return;
     }
     if (K == 0) {
@@ -2359,8 +2345,8 @@ void append_q_orbit_to_full_tensor_triangular_batched_lr_reassociated(
                 batch.L.data() + p0 + batch.p_cap * m;
             for (std::size_t p = 0; p < K; ++p) {
                 const double value = reflected_output
-                    ? T2_row[p * M + reflected_n]
-                    : D4_row[p * M + m];
+                    ? L_row[p * M + reflected_n]
+                    : D_R_row[p * M + m];
                 dst[p] = orbit_scale * value;
             }
         }
@@ -2371,8 +2357,8 @@ void append_q_orbit_to_full_tensor_triangular_batched_lr_reassociated(
                 batch.Rperm.data() + p0 + batch.p_cap * s;
             for (std::size_t p = 0; p < K; ++p) {
                 dst[p] = reflected_output
-                    ? D4_row[p * M + s]
-                    : T2_row[p * M + reflected_n];
+                    ? D_R_row[p * M + s]
+                    : L_row[p * M + reflected_n];
             }
         }
         batch.p_used += K;
@@ -2439,25 +2425,25 @@ void process_full_tensor_one_q_block_triangular_batched_reassociated(
     profile.support.max_nk4 = std::max<std::uint64_t>(profile.support.max_nk4, nk4);
 
     local_ws.ensure_stacks(nk3, nk4, L25, M, N);
-    local_ws.D4_stack.resize(nk4 * L25 * M);
+    local_ws.D_R_stack.resize(nk4 * L25 * M);
 
-    const bool has_T2 = build_full_T2_l25_stack_reassociated_profiled(
+    const bool has_L = build_full_L_l25_stack_reassociated_profiled(
         support, B, seed_ws, local_ws, rC, il24, il34, il35,
-        local_ws.T2_stack.data(), profile, opt);
-    if (!has_T2) {
+        local_ws.L_stack.data(), profile, opt);
+    if (!has_L) {
         batch.skip_planned_rows(planned_final_rows);
         return;
     }
-    ++profile.support.q_blocks_with_T2;
+    ++profile.support.q_blocks_with_L;
 
-    const bool has_T4 = build_full_T4_l25_stack_reassociated_profiled(
+    const bool has_R = build_full_R_l25_stack_reassociated_profiled(
         support, B, seed_ws, local_ws, rC, il24, il34, il35,
-        local_ws.T4_stack.data(), profile, opt);
-    if (!has_T4) {
+        local_ws.R_stack.data(), profile, opt);
+    if (!has_R) {
         batch.skip_planned_rows(planned_final_rows);
         return;
     }
-    ++profile.support.q_blocks_with_T4;
+    ++profile.support.q_blocks_with_R;
 
     const double* B4FULL_RESTRICT C_base = nullptr;
     {
@@ -2470,13 +2456,13 @@ void process_full_tensor_one_q_block_triangular_batched_reassociated(
         return;
     }
 
-    build_full_D4_l25_stack_reassociated_profiled(
-        rC, C_base, local_ws.T4_stack.data(), local_ws.D4_stack.data(),
+    build_full_D_R_l25_stack_reassociated_profiled(
+        rC, C_base, local_ws.R_stack.data(), local_ws.D_R_stack.data(),
         L25, M, profile, opt);
 
     const std::size_t K = nk4 * L25;
     append_q_orbit_to_full_tensor_triangular_batched_lr_reassociated(
-        local_ws.D4_stack.data(), local_ws.T2_stack.data(), K, M,
+        local_ws.D_R_stack.data(), local_ws.L_stack.data(), K, M,
         reverse_map, orbit_kind, batch, B_upper, profile);
 
     ++profile.support.q_blocks_accumulated;
@@ -2549,9 +2535,9 @@ std::uint64_t full_tensor_reflection_compact_triangular_batched_reassociated_q_w
     const std::uint64_t nk3 = static_cast<std::uint64_t>(rC.i_end - rC.i_begin);
     const std::uint64_t nk4 = static_cast<std::uint64_t>(rC.j_end - rC.j_begin);
     const std::uint64_t l25 = static_cast<std::uint64_t>(L25);
-    const std::uint64_t d4_units = (nk3 * nk4 * l25 * M) / 64u;
+    const std::uint64_t D_R_units = (nk3 * nk4 * l25 * M) / 64u;
     const std::uint64_t final_units = (nk4 * l25 * tri_entries) / 256u;
-    return 1u + d4_units + final_units;
+    return 1u + D_R_units + final_units;
 }
 
 std::uint64_t build_full_tensor_reflection_compact_triangular_batched_reassociated_q_weights(
@@ -2609,14 +2595,14 @@ build_full_tensor_cpu_q_orbit_triangular_batched_reassociated_q_weights(
             full_tensor_select_left_associated_cpu_q_member(orbit);
         const std::uint64_t nk3 = member.nk3();
         const std::uint64_t nk4 = member.nk4();
-        const std::uint64_t d4_units =
+        const std::uint64_t D_R_units =
             (nk3 * nk4 * L25 * M) / 64u;
         const std::uint64_t final_units =
             (nk4 * L25 * tri_entries) / 256u;
         const std::uint64_t reflected_copies =
             orbit.kind == FullTensorQOrbitKind::Unpaired ? 1u : 2u;
         const std::uint64_t weight =
-            1u + d4_units + reflected_copies * final_units;
+            1u + D_R_units + reflected_copies * final_units;
         const std::size_t flat =
             full_tensor_reflection_compact_q_weight_index(
                 member.ix, member.il35, member.il24, member.il34,
@@ -2785,8 +2771,8 @@ void flush_full_tensor_reassociated_rectangular_batched_lr(
 }
 
 void append_q_block_to_full_tensor_reassociated_rectangular_batched_lr(
-    const double* B4FULL_RESTRICT D4_row,
-    const double* B4FULL_RESTRICT T2_row,
+    const double* B4FULL_RESTRICT D_R_row,
+    const double* B4FULL_RESTRICT L_row,
     std::size_t K,
     std::size_t M,
     std::size_t N,
@@ -2807,19 +2793,19 @@ void append_q_block_to_full_tensor_reassociated_rectangular_batched_lr(
 
     const std::size_t p0 = batch.p_used;
 
-    // Pack D4 rows into column-major L_batch[p,m].
+    // Pack D_R rows into column-major L_batch[p,m].
     for (std::size_t m = 0; m < M; ++m) {
         double* B4FULL_RESTRICT dst = batch.L.data() + p0 + batch.p_cap * m;
         for (std::size_t p = 0; p < K; ++p) {
-            dst[p] = D4_row[p * M + m];
+            dst[p] = D_R_row[p * M + m];
         }
     }
 
-    // Pack T2 rows into column-major R_batch[p,n].
+    // Pack L rows into column-major R_batch[p,n].
     for (std::size_t n = 0; n < N; ++n) {
         double* B4FULL_RESTRICT dst = batch.R.data() + p0 + batch.p_cap * n;
         for (std::size_t p = 0; p < K; ++p) {
-            dst[p] = T2_row[p * N + n];
+            dst[p] = L_row[p * N + n];
         }
     }
 
@@ -2874,25 +2860,25 @@ void process_full_tensor_one_q_block_reassociated_rectangular_batched(
     profile.support.max_nk4 = std::max<std::uint64_t>(profile.support.max_nk4, nk4);
 
     local_ws.ensure_stacks(nk3, nk4, L25, M, N);
-    local_ws.D4_stack.resize(nk4 * L25 * M);
+    local_ws.D_R_stack.resize(nk4 * L25 * M);
 
-    const bool has_T2 = build_full_T2_l25_stack_reassociated_profiled(
+    const bool has_L = build_full_L_l25_stack_reassociated_profiled(
         support, B, seed_ws, local_ws, rC, il24, il34, il35,
-        local_ws.T2_stack.data(), profile, opt);
-    if (!has_T2) {
+        local_ws.L_stack.data(), profile, opt);
+    if (!has_L) {
         batch.skip_planned_rows(planned_final_rows);
         return;
     }
-    ++profile.support.q_blocks_with_T2;
+    ++profile.support.q_blocks_with_L;
 
-    const bool has_T4 = build_full_T4_l25_stack_reassociated_profiled(
+    const bool has_R = build_full_R_l25_stack_reassociated_profiled(
         support, B, seed_ws, local_ws, rC, il24, il34, il35,
-        local_ws.T4_stack.data(), profile, opt);
-    if (!has_T4) {
+        local_ws.R_stack.data(), profile, opt);
+    if (!has_R) {
         batch.skip_planned_rows(planned_final_rows);
         return;
     }
-    ++profile.support.q_blocks_with_T4;
+    ++profile.support.q_blocks_with_R;
 
     const double* B4FULL_RESTRICT C_base = nullptr;
     {
@@ -2905,13 +2891,13 @@ void process_full_tensor_one_q_block_reassociated_rectangular_batched(
         return;
     }
 
-    build_full_D4_l25_stack_reassociated_profiled(
-        rC, C_base, local_ws.T4_stack.data(), local_ws.D4_stack.data(),
+    build_full_D_R_l25_stack_reassociated_profiled(
+        rC, C_base, local_ws.R_stack.data(), local_ws.D_R_stack.data(),
         L25, M, profile, opt);
 
     const std::size_t K = nk4 * L25;
     append_q_block_to_full_tensor_reassociated_rectangular_batched_lr(
-        local_ws.D4_stack.data(), local_ws.T2_stack.data(), K, M, N,
+        local_ws.D_R_stack.data(), local_ws.L_stack.data(), K, M, N,
         batch, A_panel, profile);
 
     ++profile.support.q_blocks_accumulated;
@@ -2945,9 +2931,9 @@ std::uint64_t full_tensor_reassociated_rectangular_batched_q_weight_units(
     const std::uint64_t nk3 = static_cast<std::uint64_t>(rC.i_end - rC.i_begin);
     const std::uint64_t nk4 = static_cast<std::uint64_t>(rC.j_end - rC.j_begin);
     const std::uint64_t l25 = static_cast<std::uint64_t>(L25);
-    const std::uint64_t d4_units = (nk3 * nk4 * l25 * M) / 64u;
+    const std::uint64_t D_R_units = (nk3 * nk4 * l25 * M) / 64u;
     const std::uint64_t final_units = (nk4 * l25 * M * N) / 512u;
-    return 1u + d4_units + final_units;
+    return 1u + D_R_units + final_units;
 }
 
 std::uint64_t build_full_tensor_reassociated_rectangular_batched_q_weights(
@@ -3513,7 +3499,7 @@ std::vector<FullTensorScheduledTask> build_full_tensor_adaptive_scheduled_tasks(
     }
 
     // Fill a cheap p-row predictor for diagnostics.  The exact p rows depend on
-    // surviving T2/T4 support, but ix-range size times p_batch scale is enough
+    // surviving L/R support, but ix-range size times p_batch scale is enough
     // to detect crumb-sized tasks.
     for (auto& t : tasks) {
         const double frac = total_predicted_work > 0.0 ? t.predicted_work / total_predicted_work : 0.0;
@@ -3605,7 +3591,7 @@ void print_full_tensor_adaptive_schedule_summary(
     os << "R_batch              = " << std::fixed << std::setprecision(2) << r_mb << " MiB\n";
     os << "approx per-worker scratch = " << std::fixed << std::setprecision(2)
        << (out_mb + l_mb + r_mb) << " MiB\n";
-    os << "reassociation         = enabled: final = (C^T*T4)^T*T2\n";
+    os << "reassociation         = enabled: final = (C^T*R)^T*L\n";
     os << "final tile shape      = ";
     switch (topt.final_tile_shape) {
         case FullTensorTriangularFinalTileShape::Tile4x4: os << "4x4"; break;
@@ -3959,8 +3945,6 @@ contract_full_tensor_packed_fused_l25_stacked_scalar_profiled_reassociated_auto_
     FullTensorReflectionCompactWeightedProgressOptions progress_options,
     FullTensorScheduledBalanceProfile* balance_profile)
 {
-    profile.CT2_zero.name = "D4_zero";
-    profile.CT2_scalar.name = "D4_stack";
 
     const FullTensorReassociatedAutoOutputPlan plan =
         make_full_tensor_reassociated_auto_output_plan(support);
@@ -4106,7 +4090,7 @@ contract_full_tensor_packed_fused_l25_stacked_scalar_profiled_reassociated_auto_
     // If there are fewer scheduled tasks than available workers, the summary
     // reports that inner-tile fallback would be useful, then caps active_workers
     // to the number of outer tasks. A later backend can fill this branch with
-    // final/D4 tile-level parallelism.
+    // final/D_R tile-level parallelism.
     active_workers = std::min<std::size_t>(active_workers, std::max<std::size_t>(1, tasks.size()));
 
     if (topt.print_cache_info || sopt.print_schedule_summary) {
@@ -4228,8 +4212,6 @@ contract_full_tensor_packed_fused_l25_stacked_scalar_profiled_reassociated_auto_
                 const int tid = 0;
 #endif
                 FullTensorPackedContractionL25ScalarProfile& task_profile = task_profiles[task_index];
-                task_profile.CT2_zero.name = "D4_zero";
-                task_profile.CT2_scalar.name = "D4_stack";
 
                 const auto task_start = std::chrono::high_resolution_clock::now();
 
@@ -4291,14 +4273,14 @@ contract_full_tensor_packed_fused_l25_stacked_scalar_profiled_reassociated_auto_
                     rec.seconds = task_seconds;
                     rec.q_blocks_accumulated = task_profile.support.q_blocks_accumulated;
                     rec.final_dot_terms = task_profile.support.final_dot_terms;
-                    rec.T2_dot_terms = task_profile.support.T2_dot_terms;
-                    rec.T4_dot_terms = task_profile.support.T4_dot_terms;
-                    rec.middle_updates = task_profile.support.CT2_rank1_updates;
+                    rec.L_dot_terms = task_profile.support.L_dot_terms;
+                    rec.R_dot_terms = task_profile.support.R_dot_terms;
+                    rec.middle_updates = task_profile.support.D_R_rank1_updates;
                     rec.approx_flops = task_profile.T1_seed.approx_flops
-                                     + task_profile.T3_seed.approx_flops
-                                     + task_profile.T2_stack.approx_flops
-                                     + task_profile.T4_stack.approx_flops
-                                     + task_profile.CT2_scalar.approx_flops
+                                     + task_profile.T2_seed.approx_flops
+                                     + task_profile.L_stack.approx_flops
+                                     + task_profile.R_stack.approx_flops
+                                     + task_profile.D_R_stack.approx_flops
                                      + task_profile.final_scalar.approx_flops;
                 }
             }
@@ -4361,8 +4343,6 @@ contract_full_tensor_packed_fused_l25_stacked_scalar_profiled_reassociated_auto_
                 const int tid = 0;
 #endif
                 FullTensorPackedContractionL25ScalarProfile& task_profile = task_profiles[task_index];
-                task_profile.CT2_zero.name = "D4_zero";
-                task_profile.CT2_scalar.name = "D4_stack";
 
                 const auto task_start = std::chrono::high_resolution_clock::now();
 
@@ -4438,14 +4418,14 @@ contract_full_tensor_packed_fused_l25_stacked_scalar_profiled_reassociated_auto_
                     rec.seconds = task_seconds;
                     rec.q_blocks_accumulated = task_profile.support.q_blocks_accumulated;
                     rec.final_dot_terms = task_profile.support.final_dot_terms;
-                    rec.T2_dot_terms = task_profile.support.T2_dot_terms;
-                    rec.T4_dot_terms = task_profile.support.T4_dot_terms;
-                    rec.middle_updates = task_profile.support.CT2_rank1_updates;
+                    rec.L_dot_terms = task_profile.support.L_dot_terms;
+                    rec.R_dot_terms = task_profile.support.R_dot_terms;
+                    rec.middle_updates = task_profile.support.D_R_rank1_updates;
                     rec.approx_flops = task_profile.T1_seed.approx_flops
-                                     + task_profile.T3_seed.approx_flops
-                                     + task_profile.T2_stack.approx_flops
-                                     + task_profile.T4_stack.approx_flops
-                                     + task_profile.CT2_scalar.approx_flops
+                                     + task_profile.T2_seed.approx_flops
+                                     + task_profile.L_stack.approx_flops
+                                     + task_profile.R_stack.approx_flops
+                                     + task_profile.D_R_stack.approx_flops
                                      + task_profile.final_scalar.approx_flops;
                 }
             }
@@ -4478,17 +4458,15 @@ contract_full_tensor_packed_fused_l25_stacked_scalar_profiled_reassociated_auto_
     for (std::size_t task = 0; task < tasks.size(); ++task) {
         profile.add(task_profiles[task]);
     }
-    profile.CT2_zero.name = "D4_zero";
-    profile.CT2_scalar.name = "D4_stack";
 
     const auto wall_end = std::chrono::high_resolution_clock::now();
     profile.total_wall.seconds += std::chrono::duration<double>(wall_end - wall_start).count();
     profile.total_wall.calls += 1;
     profile.total_wall.approx_flops = profile.T1_seed.approx_flops
-                                    + profile.T3_seed.approx_flops
-                                    + profile.T2_stack.approx_flops
-                                    + profile.T4_stack.approx_flops
-                                    + profile.CT2_scalar.approx_flops
+                                    + profile.T2_seed.approx_flops
+                                    + profile.L_stack.approx_flops
+                                    + profile.R_stack.approx_flops
+                                    + profile.D_R_stack.approx_flops
                                     + profile.final_scalar.approx_flops;
 
     return plan;

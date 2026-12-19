@@ -1,0 +1,46 @@
+% Measured increments and profile fits from the corrected sampling analysis.
+\begin{tikzpicture}
+\definecolor{measured}{HTML}{22568D}
+\definecolor{matched}{HTML}{00745F}
+\definecolor{logterm}{HTML}{B84815}
+\begin{groupplot}[
+ group style={group size=2 by 1,horizontal sep=1.55cm},
+ width=.38\textwidth,height=4.05cm,scale only axis,
+ tick label style={font=\scriptsize},label style={font=\small},
+ title style={font=\small},axis line style={black!60},
+ tick style={black!60},tick align=outside,ymajorgrids,
+ major grid style={black!12},scaled ticks=false,
+ legend cell align=left,
+ legend style={font=\scriptsize,draw=none,fill=none,inner sep=1pt,
+  /tikz/every even column/.append style={column sep=1.5mm}}]
+\nextgroupplot[title={Measured increments},xlabel={Largest internal spin $K$},
+ ylabel={$10^6\,\widehat B_K(\Dl)$},xmin=9,xmax=51,xtick={12,24,36,48},
+ ymin=2.55,ymax=5.6,ytick={3,3.5,4,4.5,5,5.5},
+ legend pos=south west,legend columns=2]
+\addplot[measured,thick,mark=square*,mark size=1.9pt,
+ error bars/.cd,y dir=both,y explicit,error bar style={solid,semithick}] coordinates {
+@fixed@
+};
+\addlegendentry{$\Dl=128$}
+\addplot[matched,thick,dashed,mark=*,mark size=2pt,
+ error bars/.cd,y dir=both,y explicit,error bar style={solid,semithick}] coordinates {
+@matched@
+};
+\addlegendentry{$\Dl/K=8/3$}
+\nextgroupplot[title={Sensitivity to finite-$K$ corrections},
+ xlabel={Assumed power $\alpha$},ylabel={$\chi^2$},
+ xmin=.84,xmax=1.16,xtick={.85,.90,.95,1,1.05,1.10,1.15},
+ xticklabel style={/pgf/number format/fixed,/pgf/number format/fixed zerofill,/pgf/number format/precision=2},
+ ymin=-.3,ymax=14.2,ytick={0,3,6,9,12},
+ legend style={at={(.46,.985)},anchor=north,fill=white,inner sep=2pt}]
+\addplot[forget plot,black!55,densely dotted,semithick] coordinates {(1,0) (1,10.5)};
+\addplot[measured,thick,no marks] coordinates {
+@power@
+};
+\addlegendentry{$C K^\alpha$}
+\addplot[logterm,thick,dashed,no marks] coordinates {
+@log@
+};
+\addlegendentry{$C K^\alpha+b\log K$}
+\end{groupplot}
+\end{tikzpicture}

@@ -25,8 +25,8 @@ namespace threejrec {
 
 struct Workspace {
     // Off-diagonal and diagonal coefficients for the current complete row.
-    // Keeping them in a caller-owned or thread-local workspace makes repeated
-    // row generation allocation-free after the largest row seen so far.
+    // Reusing a caller-owned workspace avoids allocating for rows that fit
+    // within the largest row seen so far.
     std::vector<double> coupling;
     std::vector<double> diagonal;
 };
@@ -396,15 +396,6 @@ inline bool fill_wigner3j_m2_series(int Dj1, int Dj2, int Dj3, int Dm1,
     return true;
 }
 
-inline bool fill_wigner3j_m2_series(int Dj1, int Dj2, int Dj3, int Dm1,
-                                    int& Dm2_min, int& Dm2_max,
-                                    std::vector<double>& out)
-{
-    static thread_local Workspace workspace;
-    return fill_wigner3j_m2_series(
-        Dj1, Dj2, Dj3, Dm1, Dm2_min, Dm2_max, out, workspace);
-}
-
 // Production sequence
 //
 //     ( j1  j2   J )
@@ -420,15 +411,6 @@ inline bool fill_wigner3j_magnetic_row(int Dj1, int Dj2, int DJ, int Dk,
 {
     return fill_wigner3j_m2_series(
         DJ, Dj1, Dj2, -Dk, Dn_min, Dn_max, out, workspace);
-}
-
-inline bool fill_wigner3j_magnetic_row(int Dj1, int Dj2, int DJ, int Dk,
-                                       int& Dn_min, int& Dn_max,
-                                       std::vector<double>& out)
-{
-    static thread_local Workspace workspace;
-    return fill_wigner3j_magnetic_row(
-        Dj1, Dj2, DJ, Dk, Dn_min, Dn_max, out, workspace);
 }
 
 // Complete row
@@ -524,15 +506,6 @@ inline bool fill_wigner3j_j1_series(int Dj2, int Dj3, int Dm2, int Dm3,
         return false;
     }
     return true;
-}
-
-inline bool fill_wigner3j_j1_series(int Dj2, int Dj3, int Dm2, int Dm3,
-                                    int& Dj1_min, int& Dj1_max,
-                                    std::vector<double>& out)
-{
-    static thread_local Workspace workspace;
-    return fill_wigner3j_j1_series(
-        Dj2, Dj3, Dm2, Dm3, Dj1_min, Dj1_max, out, workspace);
 }
 
 } // namespace threejrec

@@ -126,7 +126,7 @@ cudaError_t launch_generate_full_tensor_6j_boundary_wings(
         plan.wings, stream);
 }
 
-cudaError_t launch_generate_full_tensor_6j_t1_operand(
+cudaError_t launch_generate_full_tensor_6j_W1(
     const DeviceCoherentRecurrenceProblem& problem,
     std::uint64_t x_index,
     const double* dense_B5,
@@ -141,18 +141,18 @@ cudaError_t launch_generate_full_tensor_6j_t1_operand(
         device_failure_count, plan.fused_operands, stream);
 }
 
-cudaError_t launch_generate_full_tensor_6j_t3_operand(
+cudaError_t launch_generate_full_tensor_6j_W2(
     const DeviceCoherentRecurrenceProblem& problem,
     std::uint64_t x_index,
     const double* dense_B2,
     std::uint64_t i2_count,
-    double* W3,
+    double* W2,
     std::uint64_t* device_failure_count,
     const FullTensorDeviceSixJLaunchPlan& plan,
     cudaStream_t stream) noexcept
 {
     return launch_generate_coherent_sjD_times_B2_operand(
-        problem, x_index, dense_B2, i2_count, W3,
+        problem, x_index, dense_B2, i2_count, W2,
         device_failure_count, plan.fused_operands, stream);
 }
 

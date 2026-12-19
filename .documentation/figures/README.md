@@ -3,26 +3,14 @@
 
 # Editable theory figures
 
-These TikZ files adapt Jeremy Martinon's supplied `Vertex_HowTo.tex` and
-`TNTex.tex`. The vertex drawing follows the graphical presentation discussed
-in [Donà and Frisoni, *How-To compute EPRL spin foam amplitudes*](https://arxiv.org/abs/2202.04360).
-The tensor-network drawing retains all original connections and uses the
-weighted tensor names of the theory chapter: $S_A,\ldots,S_E$ and
-$B^{(2)},\ldots,B^{(5)}$.
+The [paper layouts](../../.paper/layout) are the single source for the vertex
+decomposition, tensor network and both contraction trees (Figures 1–4).
+The first figure follows the graphical conventions discussed by
+[Donà and Frisoni](https://arxiv.org/abs/2202.04360).
 
-After editing a figure, regenerate the committed SVG assets from the repository
-root with `python3 .documentation/render_figures.py`. This requires `pdflatex`
-(including TikZ, PGFPlots, and the standalone class) and `pdf2svg`. The script
-uses a temporary build directory, disables TeX shell escape, outlines the
-mathematical glyphs, and adds accessible descriptions. The SVG canvas is
-transparent; an embedded light/dark palette keeps the network lines and external
-labels legible. Tensor nodes retain their opaque pastel green/blue fills in both
-themes, with fixed dark labels inside them. TikZ color mixtures such as
-`green!15` mix with white; they do not make the fill transparent.
-The website sets `color-scheme` from the selected theme, which also controls
-the SVG's `prefers-color-scheme` media query. This applies to the hand-authored
-`numerical-organization.svg` overview as well. Print uses the light palette.
-
-The Pages workflow uses the committed SVG files and does not need a TeX
-installation. Review the rendered figures after every TikZ change. The
-original files in the author's research directory are not modified.
+After changing a diagram or its preamble, run `python3 .documentation/render_figures.py`
+at the repository root. The renderer needs pdfLaTeX with TikZ, PGFPlots,
+the standalone class and `pdf2svg`. It builds in a temporary directory,
+disables shell escape and adds accessible titles and descriptions. Each
+diagram uses the paper's white background in both themes. Review and commit
+the SVGs with the source changes. Ordinary Pages builds require no TeX.

@@ -30,6 +30,7 @@ class ScopeTests(unittest.TestCase):
         self.assert_scope([
             ".documentation/theory/contractions.md",
             ".documentation/render_figures.py",
+            ".paper/reproduce.py", ".paper/self-energy/contributions.csv.gz",
             ".documentation/theory/assets/network.svg",
             ".documentation/requirements.txt", ".documentation/mkdocs.yml",
             "docs/testing.md", "README.md", "src/README.md", "LICENSE",

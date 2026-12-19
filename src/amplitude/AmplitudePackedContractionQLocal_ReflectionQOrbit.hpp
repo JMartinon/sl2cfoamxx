@@ -17,7 +17,7 @@
 #include <stdexcept>
 
 // Q-local fused/projected contraction support. This route never materializes
-// global T2/T4 intermediates.
+// global L/R intermediates.
 #include "amplitude/AmplitudePackedContraction.hpp"
 #include "core/Failure.hpp"
 
@@ -56,15 +56,15 @@ inline void qlocal_add_k_histogram_count(
 
 struct PackedQLocalContractionStats {
     std::uint64_t T1_values_total = 0;
-    std::uint64_t T3_values_total = 0;
+    std::uint64_t T2_values_total = 0;
 
     std::uint64_t active_q_blocks = 0;
-    std::uint64_t T2_rows_built   = 0;
-    std::uint64_t T4_rows_built   = 0;
+    std::uint64_t L_rows_built   = 0;
+    std::uint64_t R_rows_built   = 0;
     std::uint64_t final_pairs     = 0;
 
-    std::uint64_t project_C_times_T2_blocks  = 0;
-    std::uint64_t project_Ct_times_T4_blocks = 0;
+    std::uint64_t project_C_times_L_blocks  = 0;
+    std::uint64_t project_Ct_times_R_blocks = 0;
     std::uint64_t pairwise_blocks            = 0;
 
     // Small-K kernel usage inside q-local projection/dot kernels.
@@ -81,8 +81,8 @@ struct PackedQLocalContractionStats {
     std::uint64_t dot_generic = 0;
 
     // Histograms for the kernels that actually matter in the q-loop.
-    // project_axpy_K_hist counts only C*T2 / C^T*T4 projection AXPYs,
-    // not the row-building AXPYs used to construct T2_row/T4_row.
+    // project_axpy_K_hist counts only C*L / C^T*R projection AXPYs,
+    // not the row-building AXPYs used to construct L_row/R_row.
     std::array<std::uint64_t, QLOCAL_K_HIST_MAX + 1> project_axpy_K_hist{};
     std::array<std::uint64_t, QLOCAL_K_HIST_MAX + 1> final_dot_K_hist{};
     std::uint64_t project_axpy_K_overflow = 0;
@@ -95,20 +95,20 @@ struct PackedQLocalContractionStats {
     // accidentally benchmarks the clock.
     double time_T1_support = 0.0;
     double time_T1_values  = 0.0;
-    double time_T3_support = 0.0;
-    double time_T3_values  = 0.0;
+    double time_T2_support = 0.0;
+    double time_T2_values  = 0.0;
     double time_q_loop     = 0.0;
     double time_total      = 0.0;
 
     void clear() noexcept {
         T1_values_total = 0;
-        T3_values_total = 0;
+        T2_values_total = 0;
         active_q_blocks = 0;
-        T2_rows_built = 0;
-        T4_rows_built = 0;
+        L_rows_built = 0;
+        R_rows_built = 0;
         final_pairs = 0;
-        project_C_times_T2_blocks = 0;
-        project_Ct_times_T4_blocks = 0;
+        project_C_times_L_blocks = 0;
+        project_Ct_times_R_blocks = 0;
         pairwise_blocks = 0;
         axpy_K1 = axpy_K2 = axpy_K3 = axpy_K4 = axpy_generic = 0;
         dot_K1 = dot_K2 = dot_K3 = dot_K4 = dot_generic = 0;
@@ -120,8 +120,8 @@ struct PackedQLocalContractionStats {
         final_dot_full_range = 0;
         time_T1_support = 0.0;
         time_T1_values = 0.0;
-        time_T3_support = 0.0;
-        time_T3_values = 0.0;
+        time_T2_support = 0.0;
+        time_T2_values = 0.0;
         time_q_loop = 0.0;
         time_total = 0.0;
     }
@@ -136,17 +136,17 @@ struct PackedQLocalContractionStats {
            << static_cast<double>(T1_values_total * sizeof(double)) / mib
            << " MiB\n";
 
-        os << "T3 values across slices        = " << T3_values_total
+        os << "T2 values across slices        = " << T2_values_total
            << " | " << std::fixed << std::setprecision(6)
-           << static_cast<double>(T3_values_total * sizeof(double)) / mib
+           << static_cast<double>(T2_values_total * sizeof(double)) / mib
            << " MiB\n";
 
         os << "active q blocks                = " << active_q_blocks << "\n";
-        os << "T2 rows built                  = " << T2_rows_built << "\n";
-        os << "T4 rows built                  = " << T4_rows_built << "\n";
+        os << "L rows built                  = " << L_rows_built << "\n";
+        os << "R rows built                  = " << R_rows_built << "\n";
         os << "final (k3,k4) pairs visited    = " << final_pairs << "\n";
-        os << "project C*T2 q-blocks          = " << project_C_times_T2_blocks << "\n";
-        os << "project C^T*T4 q-blocks        = " << project_Ct_times_T4_blocks << "\n";
+        os << "project C*L q-blocks          = " << project_C_times_L_blocks << "\n";
+        os << "project C^T*R q-blocks        = " << project_Ct_times_R_blocks << "\n";
         os << "pairwise q-blocks              = " << pairwise_blocks << "\n";
 
         os << "\nSmall-K q-local kernel usage\n";
@@ -197,8 +197,8 @@ struct PackedQLocalContractionStats {
         os << "T1 support time               = " << std::fixed << std::setprecision(6)
            << time_T1_support << " s\n";
         os << "T1 value time                 = " << time_T1_values << " s\n";
-        os << "T3 support time               = " << time_T3_support << " s\n";
-        os << "T3 value time                 = " << time_T3_values << " s\n";
+        os << "T2 support time               = " << time_T2_support << " s\n";
+        os << "T2 value time                 = " << time_T2_values << " s\n";
         os << "q-loop streamed final time     = " << time_q_loop << " s\n";
         os << "total measured contraction     = " << time_total << " s\n";
     }
@@ -206,11 +206,11 @@ struct PackedQLocalContractionStats {
 
 struct PackedQLocalThreadCounters {
     std::uint64_t active_q_blocks = 0;
-    std::uint64_t T2_rows_built = 0;
-    std::uint64_t T4_rows_built = 0;
+    std::uint64_t L_rows_built = 0;
+    std::uint64_t R_rows_built = 0;
     std::uint64_t final_pairs = 0;
-    std::uint64_t project_C_times_T2_blocks = 0;
-    std::uint64_t project_Ct_times_T4_blocks = 0;
+    std::uint64_t project_C_times_L_blocks = 0;
+    std::uint64_t project_Ct_times_R_blocks = 0;
     std::uint64_t pairwise_blocks = 0;
     std::uint64_t axpy_K1 = 0, axpy_K2 = 0, axpy_K3 = 0, axpy_K4 = 0, axpy_generic = 0;
     std::uint64_t dot_K1 = 0, dot_K2 = 0, dot_K3 = 0, dot_K4 = 0, dot_generic = 0;
@@ -242,11 +242,11 @@ struct PackedQLocalThreadCounters {
 
     void add_to(PackedQLocalContractionStats& s) const noexcept {
         s.active_q_blocks += active_q_blocks;
-        s.T2_rows_built += T2_rows_built;
-        s.T4_rows_built += T4_rows_built;
+        s.L_rows_built += L_rows_built;
+        s.R_rows_built += R_rows_built;
         s.final_pairs += final_pairs;
-        s.project_C_times_T2_blocks += project_C_times_T2_blocks;
-        s.project_Ct_times_T4_blocks += project_Ct_times_T4_blocks;
+        s.project_C_times_L_blocks += project_C_times_L_blocks;
+        s.project_Ct_times_R_blocks += project_Ct_times_R_blocks;
         s.pairwise_blocks += pairwise_blocks;
         s.axpy_K1 += axpy_K1; s.axpy_K2 += axpy_K2; s.axpy_K3 += axpy_K3;
         s.axpy_K4 += axpy_K4; s.axpy_generic += axpy_generic;
@@ -433,7 +433,7 @@ inline double qlocal_dot_adaptive(const double* B4PACK_RESTRICT a,
 }
 struct PackedQLocalSupportWorkspace {
     RangeBlockSupport1D T1; // block (l45,k4,l35) -> l25
-    RangeBlockSupport1D T3; // block (l23,k3,l24) -> l25
+    RangeBlockSupport1D T2; // block (l23,k3,l24) -> l25
 
     void initialize(const AmplitudeInputSupportPlan& in) {
         const std::size_t K3d = in.channels.k3.size();
@@ -441,11 +441,8 @@ struct PackedQLocalSupportWorkspace {
 
         const std::size_t L23 = in.l23.size();
         const std::size_t L24 = in.l24.size();
-        const std::size_t L25 = in.l25.size();
         const std::size_t L35 = in.l35.size();
         const std::size_t L45 = in.l45.size();
-
-        (void)L25;
 
         T1 = make_support_1d(
             "q-local T1 slice support: block (l45,k4,l35) -> l25",
@@ -453,8 +450,8 @@ struct PackedQLocalSupportWorkspace {
             in.l25.size()
         );
 
-        T3 = make_support_1d(
-            "q-local T3 slice support: block (l23,k3,l24) -> l25",
+        T2 = make_support_1d(
+            "q-local T2 slice support: block (l23,k3,l24) -> l25",
             {L23, K3d, L24},
             in.l25.size()
         );
@@ -463,59 +460,47 @@ struct PackedQLocalSupportWorkspace {
 
 struct PackedQLocalValueWorkspace {
     ReusableDoubleBuffer T1;
-    ReusableDoubleBuffer T3;
+    ReusableDoubleBuffer T2;
 };
 
 struct PackedQLocalThreadWorkspace {
-    // Legacy single panel used by the tiny-block pairwise fallback. Kept because
-    // deleting working fallback code is how benchmarks become archaeology.
+    // Small blocks sum l25 first, storing one branch and streaming the other.
     std::vector<double> panel;
-
-    // One streamed row used by legacy fallback paths and by diagnostic builds.
     std::vector<double> row;
 
-    // Dedicated q-block panels used by the panelized projected kernels:
-    //   T2_panel[jb,l25], T4_panel[ib,l25], work_panel[min-side,l25].
-    // These are per-thread scratch buffers, not global intermediates.
-    std::vector<double> T2_panel;
-    std::vector<double> T4_panel;
+    // Larger blocks use L[k4,l25], R[k3,l25] and a shared scratch panel
+    // for CL = C L or D_R = C^T R. The final dot product gives z(x,q).
+    std::vector<double> L_panel;
+    std::vector<double> R_panel;
     std::vector<double> work_panel;
 
     // Ranges for rows currently stored in each panel.
     std::vector<Range1D> panel_ranges;
-    std::vector<Range1D> T2_ranges;
-    std::vector<Range1D> T4_ranges;
-
-    std::size_t capacity_rows = 0;
-    std::size_t capacity_l25 = 0;
-    std::size_t capacity_ranges = 0;
+    std::vector<Range1D> L_ranges;
+    std::vector<Range1D> R_ranges;
 
     void ensure(std::size_t K3d, std::size_t K4d, std::size_t L25) {
         const std::size_t max_rows = std::max<std::size_t>(1, std::max(K3d, K4d));
         const std::size_t elems = max_rows * L25;
 
         if (panel.size() < elems)     panel.resize(elems);
-        if (T2_panel.size() < elems)  T2_panel.resize(elems);
-        if (T4_panel.size() < elems)  T4_panel.resize(elems);
+        if (L_panel.size() < elems)  L_panel.resize(elems);
+        if (R_panel.size() < elems)  R_panel.resize(elems);
         if (work_panel.size() < elems) work_panel.resize(elems);
 
         if (row.size() < L25) row.resize(L25);
 
         if (panel_ranges.size() < max_rows) panel_ranges.resize(max_rows);
-        if (T2_ranges.size() < max_rows)    T2_ranges.resize(max_rows);
-        if (T4_ranges.size() < max_rows)    T4_ranges.resize(max_rows);
+        if (L_ranges.size() < max_rows)    L_ranges.resize(max_rows);
+        if (R_ranges.size() < max_rows)    R_ranges.resize(max_rows);
 
-        capacity_rows = std::max(capacity_rows, max_rows);
-        capacity_l25 = std::max(capacity_l25, L25);
-        capacity_ranges = std::max(capacity_ranges, max_rows);
     }
 };
 
 // ============================================================================
-// T1/T3 support construction only
-
+// T1/T2 support construction only
 //
-// The q-local backend does not build T2/T4 supports. Those intermediates are
+// The q-local backend does not build L/R supports. Those intermediates are
 // local panels, created and consumed immediately for each q=(l24,l34,l35).
 // ============================================================================
 
@@ -525,10 +510,10 @@ void build_T1_support_qlocal_slice_into(
     RangeBlockSupport1D& T1,
     PackedContractionOptions opt = {});
 
-void build_T3_support_qlocal_slice_into(
+void build_T2_support_qlocal_slice_into(
     const AmplitudeInputSupportPlan& in,
     std::size_t ix,
-    RangeBlockSupport1D& T3,
+    RangeBlockSupport1D& T2,
     PackedContractionOptions opt = {});
 
 
@@ -536,7 +521,7 @@ void build_T3_support_qlocal_slice_into(
 // q-local streamed row construction and final contraction
 // ============================================================================
 
-Range1D build_T2_row_for_q_k4(
+Range1D build_L_row_for_q_k4(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
@@ -548,10 +533,10 @@ Range1D build_T2_row_for_q_k4(
     double* B4PACK_RESTRICT row,
     PackedQLocalThreadCounters* counters = nullptr);
 
-Range1D build_T4_row_for_q_k3(
+Range1D build_R_row_for_q_k3(
     const AmplitudeInputSupportPlan& support,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     const PackedAmplitudeBoosters& B,
     std::size_t ik3,
     std::size_t il24,
@@ -564,14 +549,14 @@ Range1D build_T4_row_for_q_k3(
 // ----------------------------------------------------------------------------
 // Dedicated q-block panel builders
 //
-// These build dense T2/T4 row panels for one q=(l24,l34,l35) block from the
-// already materialized T1/T3 slice intermediates.  They are intentionally local
-// to one q-block and one thread: no global T2/T4 storage is created.  The row
+// These build dense L/R row panels for one q=(l24,l34,l35) block from the
+// already materialized T1/T2 slice intermediates.  They are intentionally local
+// to one q-block and one thread: no global L/R storage is created.  The row
 // ranges are preserved so nonsymmetric / partially valid cases still avoid
 // multiplying over meaningless l25 entries.
 // ----------------------------------------------------------------------------
 
-Range1D build_T2_panel_for_q(
+Range1D build_L_panel_for_q(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
@@ -581,29 +566,29 @@ Range1D build_T2_panel_for_q(
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4PACK_RESTRICT T2_panel,
-    Range1D* B4PACK_RESTRICT T2_ranges,
+    double* B4PACK_RESTRICT L_panel,
+    Range1D* B4PACK_RESTRICT L_ranges,
     PackedQLocalThreadCounters* counters = nullptr);
 
-Range1D build_T4_panel_for_q(
+Range1D build_R_panel_for_q(
     const AmplitudeInputSupportPlan& support,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     const PackedAmplitudeBoosters& B,
     std::size_t ik3_begin,
     std::size_t nk3,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4PACK_RESTRICT T4_panel,
-    Range1D* B4PACK_RESTRICT T4_ranges,
+    double* B4PACK_RESTRICT R_panel,
+    Range1D* B4PACK_RESTRICT R_ranges,
     PackedQLocalThreadCounters* counters = nullptr);
 
 enum class QLocalFinalStrategy : std::uint8_t {
-    ProjectCTimesT2,
-    ProjectCtTimesT4,
-    PairwiseStoreT4,
-    PairwiseStoreT2
+    ProjectCTimesL,
+    ProjectCtTimesR,
+    PairwiseStoreR,
+    PairwiseStoreL
 };
 
 inline QLocalFinalStrategy choose_qlocal_strategy(std::size_t nk3,
@@ -617,25 +602,25 @@ inline QLocalFinalStrategy choose_qlocal_strategy(std::size_t nk3,
     // This is intentionally conservative: large q-blocks should use projection.
     if (pairs <= 16 || (small_side <= 2 && pairs <= 64 && L25 <= 8)) {
         return (nk3 <= nk4)
-            ? QLocalFinalStrategy::PairwiseStoreT4
-            : QLocalFinalStrategy::PairwiseStoreT2;
+            ? QLocalFinalStrategy::PairwiseStoreR
+            : QLocalFinalStrategy::PairwiseStoreL;
     }
 
     // Otherwise project onto the smaller output side. This still considers more
     // than just nk3 <= nk4 because tiny blocks can use the pairwise fallback.
     return (nk3 <= nk4)
-        ? QLocalFinalStrategy::ProjectCTimesT2
-        : QLocalFinalStrategy::ProjectCtTimesT4;
+        ? QLocalFinalStrategy::ProjectCTimesL
+        : QLocalFinalStrategy::ProjectCtTimesR;
 }
 
-double contract_q_block_project_C_times_T2_streamed(
+double contract_q_block_project_C_times_L_streamed(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -643,14 +628,14 @@ double contract_q_block_project_C_times_T2_streamed(
     PackedQLocalThreadWorkspace& ws,
     PackedQLocalThreadCounters* counters = nullptr);
 
-double contract_q_block_project_Ct_times_T4_streamed(
+double contract_q_block_project_Ct_times_R_streamed(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -658,15 +643,14 @@ double contract_q_block_project_Ct_times_T4_streamed(
     PackedQLocalThreadWorkspace& ws,
     PackedQLocalThreadCounters* counters = nullptr);
 
-double contract_q_block_pairwise_store_T4(
+double contract_q_block_pairwise_store_R(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -674,15 +658,14 @@ double contract_q_block_pairwise_store_T4(
     PackedQLocalThreadWorkspace& ws,
     PackedQLocalThreadCounters* counters = nullptr);
 
-double contract_q_block_pairwise_store_T2(
+double contract_q_block_pairwise_store_L(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -696,9 +679,8 @@ double contract_q_block_streamed_adaptive(
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -710,13 +692,8 @@ double contract_q_block_streamed_adaptive(
 // Reflection-compatible q-orbit scalar amplitude contraction
 // ============================================================================
 //
-// This is the safe scalar analogue of the output-reflection trick used for the
-// full tensor. It does NOT try to identify the left and right branch rows.
-// We already tested that stronger branch-level shortcut in the full-tensor case;
-// it was wrong, because apparently phase conventions enjoy booby traps.
-//
-// Instead, this backend assumes only the fully contracted q-block scalar
-// contribution is invariant under the reflection
+// Apply reflection to the scalar z(x,q) after both branches are contracted.
+// The individual L and R rows can carry different phases. The symmetry is
 //
 //     (l24,l35) -> (l35,l24),
 //

@@ -243,7 +243,7 @@ retains validated physics metadata.
 Properties include `shape`, `storage`, `layout`, `reassociated_layout`,
 `stored_size`, `logical_size`, `stored_bytes`, `dense_bytes`, `path`,
 `is_mapped`, `is_read_only`, and `is_symmetry_compressed`. `metadata(t)` also
-reports spins, cutoff, gamma, and simplicity convention when available.
+reports spins, truncation, gamma, and simplicity convention when available.
 `format_tensor(t, FullTensorPrintOptions())` uses the bounded native printer:
 defaults are 4096 values, precision 17, and included metadata. Its diagnostic
 coordinate labels follow the native zero-based convention; Julia indexing

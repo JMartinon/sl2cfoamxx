@@ -224,7 +224,7 @@ private:
 
 enum class ProfileStage : std::uint8_t {
     T1,
-    T3,
+    T2,
     LeftProducer,
     RightProducer,
     FinalGemm,
@@ -308,8 +308,8 @@ private:
         switch (stage) {
         case ProfileStage::T1:
             p.t1_seconds += seconds; break;
-        case ProfileStage::T3:
-            p.t3_seconds += seconds; break;
+        case ProfileStage::T2:
+            p.t2_seconds += seconds; break;
         case ProfileStage::LeftProducer:
             p.left_producer_seconds += seconds;
             break;
@@ -381,19 +381,19 @@ private:
         semifused_detail::kBoundaryTile;
     d.T1Logical = product(
         "semi-fused logical T1", d.T, d.K4, d.I5, d.P, d.S);
-    d.T3Logical = product(
-        "semi-fused logical T3", d.U, d.K3, d.I2, d.P, d.Q);
+    d.T2Logical = product(
+        "semi-fused logical T2", d.U, d.K3, d.I2, d.P, d.Q);
     d.T1 = product(
         "semi-fused MMA T1", d.Tpad, semifused_detail::kBoundaryTile,
         d.tile5, d.K4, d.P, d.S);
-    d.T3 = product(
-        "semi-fused MMA T3", d.Upad, semifused_detail::kBoundaryTile,
+    d.T2 = product(
+        "semi-fused MMA T2", d.Upad, semifused_detail::kBoundaryTile,
         d.tile2, d.K3, d.P, d.Q);
-    d.T1Operand = product(
-        "semi-fused cuTENSOR T1 operand",
+    d.W1 = product(
+        "semi-fused cuTENSOR W1 operand",
         d.K5, d.T, d.I5, d.K4, d.P, d.S);
-    d.T3Operand = product(
-        "semi-fused cuTENSOR T3 operand",
+    d.W2 = product(
+        "semi-fused cuTENSOR W2 operand",
         d.K2, d.U, d.I2, d.K3, d.P, d.Q);
     d.B3Mma = product(
         "semi-fused MMA B3", d.Upad, semifused_detail::kBoundaryTile,
@@ -510,13 +510,13 @@ void upload(
     std::uint64_t nk4,
     const SemiFusedDims& d) noexcept
 {
-    const long double left =
+    const long double F_R =
         2.0L * d.P * nk3 * nk4 * d.M +
         2.0L * d.P * nk4 * d.M * d.N;
-    const long double right =
+    const long double F_L =
         2.0L * d.P * nk3 * nk4 * d.N +
         2.0L * d.P * nk3 * d.M * d.N;
-    return right < left ? 1u : 0u;
+    return F_L < F_R ? 1u : 0u;
 }
 
 [[nodiscard]] std::uint64_t descriptor_rows(
@@ -605,7 +605,7 @@ struct BaseSchedule {
         for (const auto& orbit : orbit_plan.orbits) {
             const std::uint8_t association =
                 orbit.tail_association ==
-                    b4support::FullTensorQTailAssociation::CTimesRight
+                    b4support::FullTensorQTailAssociation::CTimesL
                 ? 1u : 0u;
             append_member(orbit.representative, orbit.kind, association);
         }
@@ -866,16 +866,16 @@ struct MemoryEstimate {
         "boundary intertwiner E", i1_tile, d.K2, d.P);
     add_values(boundary_a_values);
     add_values(boundary_e_values);
-    add_values(boundary_a_values); // beta-fast cuTENSOR A pack
-    add_values(boundary_e_values); // beta-fast cuTENSOR E pack
-    add_values(d.T1Operand);    // recurrence-fused sjB * B5 operand
-    add_values(d.T3Operand);    // recurrence-fused sjD * B2 operand
+    add_values(boundary_a_values); // k5-contiguous sjA
+    add_values(boundary_e_values); // k2-contiguous sjE
+    add_values(d.W1);    // recurrence-fused sjB * B5 operand
+    add_values(d.W2);    // recurrence-fused sjD * B2 operand
     add_values(checked_mul(i1_tile, d.T1Logical,
                            "packed logical T1 output"));
-    add_values(checked_mul(i1_tile, d.T3Logical,
-                           "packed logical T3 output"));
+    add_values(checked_mul(i1_tile, d.T2Logical,
+                           "packed logical T2 output"));
     add_values(checked_mul(i1_tile, d.T1, "T1 cache"));
-    add_values(checked_mul(i1_tile, d.T3, "T3 cache"));
+    add_values(checked_mul(i1_tile, d.T2, "T2 cache"));
     // Compact reflection output needs one dense GEMM scratch panel plus its
     // persistent folded payload. Rectangular output is itself the persistent
     // dense GEMM destination and needs no duplicate panel.
@@ -1322,7 +1322,7 @@ public:
         }
         boundary_ready_ = std::make_unique<Event>();
         t1_built_ = std::make_unique<Event>();
-        t3_built_ = std::make_unique<Event>();
+        t2_built_ = std::make_unique<Event>();
         c_ready_ = std::make_unique<Event>();
         left_c_done_ = std::make_unique<Event>();
         right_c_done_ = std::make_unique<Event>();
@@ -1534,16 +1534,16 @@ private:
     struct CuTensorPlanPair {
         std::uint64_t i1_count = 0;
         BinaryPlan t1;
-        BinaryPlan t3;
+        BinaryPlan t2;
     };
 
     void initialize_cutensor_plans()
     {
-        // cuTENSOR documents its calls as non-reentrant. T1 and T3 execute
+        // cuTENSOR documents its calls as non-reentrant. T1 and T2 execute
         // concurrently, so give each stream an independent handle, plan cache,
         // preference, and workspace rather than relying on handle reentrancy.
         cutensor_t1_ = std::make_unique<Context>(options_.cutensor_jit);
-        cutensor_t3_ = std::make_unique<Context>(options_.cutensor_jit);
+        cutensor_t2_ = std::make_unique<Context>(options_.cutensor_jit);
 
         std::set<std::uint64_t> counts;
         for (std::uint64_t a0 = i1_begin_; a0 < i1_end_;
@@ -1556,8 +1556,8 @@ private:
             pair.i1_count = count;
             pair.t1 = BinaryPlan::make_t1(
                 *cutensor_t1_, d_, count, options_.cutensor_workspace_bytes);
-            pair.t3 = BinaryPlan::make_t3(
-                *cutensor_t3_, d_, count, options_.cutensor_workspace_bytes);
+            pair.t2 = BinaryPlan::make_t2(
+                *cutensor_t2_, d_, count, options_.cutensor_workspace_bytes);
 
             cutensor_plans_.push_back(std::move(pair));
         }
@@ -1570,7 +1570,7 @@ private:
         for (const CuTensorPlanPair& pair : cutensor_plans_) {
             if (pair.i1_count == i1_count) return pair;
         }
-        throw std::logic_error("missing cuTENSOR T1/T3 plan for i1 tile");
+        throw std::logic_error("missing cuTENSOR T1/T2 plan for i1 tile");
     }
 
     void allocate_workspace()
@@ -1586,34 +1586,34 @@ private:
             "semi-fused boundary intertwiner E"));
         boundary_A_virtual_fast_.allocate(boundary_A_.size());
         boundary_E_virtual_fast_.allocate(boundary_E_.size());
-        cutensor_t1_operand_.allocate(as_size(
-            d_.T1Operand, "cuTENSOR T1 pointwise operand"));
-        cutensor_t3_operand_.allocate(as_size(
-            d_.T3Operand, "cuTENSOR T3 pointwise operand"));
+        cutensor_W1_.allocate(as_size(
+            d_.W1, "cuTENSOR W1 pointwise operand"));
+        cutensor_W2_.allocate(as_size(
+            d_.W2, "cuTENSOR W2 pointwise operand"));
         cutensor_t1_logical_.allocate(as_size(checked_mul(
             at, d_.T1Logical, "cuTENSOR packed logical T1"),
             "cuTENSOR packed logical T1"));
-        cutensor_t3_logical_.allocate(as_size(checked_mul(
-            at, d_.T3Logical, "cuTENSOR packed logical T3"),
-            "cuTENSOR packed logical T3"));
+        cutensor_t2_logical_.allocate(as_size(checked_mul(
+            at, d_.T2Logical, "cuTENSOR packed logical T2"),
+            "cuTENSOR packed logical T2"));
         std::uint64_t t1_workspace_bytes = 0;
-        std::uint64_t t3_workspace_bytes = 0;
+        std::uint64_t t2_workspace_bytes = 0;
         for (const CuTensorPlanPair& pair : cutensor_plans_) {
             t1_workspace_bytes = std::max(
                 t1_workspace_bytes, pair.t1.metrics().workspace_actual);
-            t3_workspace_bytes = std::max(
-                t3_workspace_bytes, pair.t3.metrics().workspace_actual);
+            t2_workspace_bytes = std::max(
+                t2_workspace_bytes, pair.t2.metrics().workspace_actual);
         }
         cutensor_t1_workspace_.allocate(as_size(
             t1_workspace_bytes,
             "cuTENSOR T1 workspace bytes"));
-        cutensor_t3_workspace_.allocate(as_size(
-            t3_workspace_bytes,
-            "cuTENSOR T3 workspace bytes"));
+        cutensor_t2_workspace_.allocate(as_size(
+            t2_workspace_bytes,
+            "cuTENSOR T2 workspace bytes"));
         T1_.allocate(as_size(checked_mul(at, d_.T1, "semi-fused T1"),
                              "semi-fused T1"));
-        T3_.allocate(as_size(checked_mul(at, d_.T3, "semi-fused T3"),
-                             "semi-fused T3"));
+        T2_.allocate(as_size(checked_mul(at, d_.T2, "semi-fused T2"),
+                             "semi-fused T2"));
         for (unsigned b = 0; b < 2; ++b) {
             L_[b].allocate(as_size(product(
                 "semi-fused L buffer", at, capacity, d_.M),
@@ -1649,21 +1649,21 @@ private:
         }
 
         check_cuda(cudaFuncSetCacheConfig(
-                       semifused_detail::produce_left_u_dmma_kernel,
+                       semifused_detail::produce_R_dmma_kernel,
                        cudaFuncCachePreferL1),
-                   "cudaFuncSetCacheConfig semi-fused plain U");
+                   "cudaFuncSetCacheConfig semi-fused plain R");
         check_cuda(cudaFuncSetCacheConfig(
-                       semifused_detail::produce_right_v_dmma_kernel,
+                       semifused_detail::produce_L_dmma_kernel,
                        cudaFuncCachePreferL1),
-                   "cudaFuncSetCacheConfig semi-fused plain V");
+                   "cudaFuncSetCacheConfig semi-fused plain L");
         check_cuda(cudaFuncSetCacheConfig(
-                       semifused_detail::produce_left_cu_dmma_kernel,
+                       semifused_detail::produce_D_R_dmma_kernel,
                        cudaFuncCachePreferShared),
-                   "cudaFuncSetCacheConfig semi-fused C*U");
+                   "cudaFuncSetCacheConfig semi-fused D_R");
         check_cuda(cudaFuncSetCacheConfig(
-                       semifused_detail::produce_right_cv_dmma_kernel,
+                       semifused_detail::produce_CL_dmma_kernel,
                        cudaFuncCachePreferShared),
-                   "cudaFuncSetCacheConfig semi-fused C^T*V");
+                   "cudaFuncSetCacheConfig semi-fused C*L");
     }
 
     void generate_resident_c(std::uint64_t x0, std::uint64_t x_count)
@@ -1694,8 +1694,8 @@ private:
                            prep_stream_->get(), t1_built_->get(), 0),
                        "boundary intertwiner producer waits for T1 build");
             check_cuda(cudaStreamWaitEvent(
-                           prep_stream_->get(), t3_built_->get(), 0),
-                       "boundary intertwiner producer waits for T3 build");
+                           prep_stream_->get(), t2_built_->get(), 0),
+                       "boundary intertwiner producer waits for T2 build");
             boundary_buffers_in_use_ = false;
         }
 
@@ -1709,14 +1709,14 @@ private:
 
         {
                 semifused_nvtx::ScopedRange operand_range(
-                    options_.enable_nvtx, "b4/prepare/W3-operand",
+                    options_.enable_nvtx, "b4/prepare/W2-operand",
                     UINT32_C(0xff8c6bb1));
                 check_cuda(
-                    cuda_detail::launch_generate_full_tensor_6j_t3_operand(
+                    cuda_detail::launch_generate_full_tensor_6j_W2(
                         recurrence_, x, dense_B2_.get(), d_.I2,
-                        cutensor_t3_operand_.get(), failures_.get(),
+                        cutensor_W2_.get(), failures_.get(),
                         recurrence_plan_, left_stream_->get()),
-                    "generate recurrence-fused cuTENSOR T3 operand");
+                    "generate recurrence-fused cuTENSOR W2 operand");
             }
 
             {
@@ -1724,11 +1724,11 @@ private:
                     options_.enable_nvtx, "b4/prepare/W1-operand",
                     UINT32_C(0xff8c6bb1));
                 check_cuda(
-                    cuda_detail::launch_generate_full_tensor_6j_t1_operand(
+                    cuda_detail::launch_generate_full_tensor_6j_W1(
                         recurrence_, x, dense_B5_.get(), d_.I5,
-                        cutensor_t1_operand_.get(), failures_.get(),
+                        cutensor_W1_.get(), failures_.get(),
                         recurrence_plan_, right_stream_->get()),
-                    "generate recurrence-fused cuTENSOR T1 operand");
+                    "generate recurrence-fused cuTENSOR W1 operand");
         }
 
         {
@@ -1758,28 +1758,28 @@ private:
         // critical path unless it is itself slower.
         check_cuda(cudaStreamWaitEvent(
                        left_stream_->get(), boundary_ready_->get(), 0),
-                   "T3 waits for boundary intertwiner recurrence/pack");
-        const std::uint64_t t3_total = checked_mul(ac, d_.T3, "T3 launch");
+                   "T2 waits for boundary intertwiner recurrence/pack");
+        const std::uint64_t t2_total = checked_mul(ac, d_.T2, "T2 launch");
         {
-            semifused_nvtx::ScopedRange t3_range(
-                options_.enable_nvtx, "b4/prepare/T3",
+            semifused_nvtx::ScopedRange t2_range(
+                options_.enable_nvtx, "b4/prepare/T2",
                 UINT32_C(0xff8064a2));
             const std::size_t event = profiler_.begin(
-                ProfileStage::T3, left_stream_->get());
+                ProfileStage::T2, left_stream_->get());
             const CuTensorPlanPair& plans = cutensor_plan(ac);
-            (void)plans.t3.execute(
-                *cutensor_t3_, boundary_E_virtual_fast_.get(),
-                cutensor_t3_operand_.get(), cutensor_t3_logical_.get(),
-                cutensor_t3_workspace_.get(), left_stream_->get());
+            (void)plans.t2.execute(
+                *cutensor_t2_, boundary_E_virtual_fast_.get(),
+                cutensor_W2_.get(), cutensor_t2_logical_.get(),
+                cutensor_t2_workspace_.get(), left_stream_->get());
             profiler_.end(event, left_stream_->get());
-            semifused_detail::pack_t3_cutensor_output_kernel<<<
-                semifused_detail::launch_blocks(t3_total), 256, 0,
+            semifused_detail::pack_t2_cutensor_output_kernel<<<
+                semifused_detail::launch_blocks(t2_total), 256, 0,
                 left_stream_->get()>>>(
-                    cutensor_t3_logical_.get(), T3_.get(), d_, ac);
+                    cutensor_t2_logical_.get(), T2_.get(), d_, ac);
             check_cuda(cudaGetLastError(),
-                       "launch semi-fused cuTENSOR T3 output pack");
-            check_cuda(cudaEventRecord(t3_built_->get(), left_stream_->get()),
-                       "record semi-fused T3 built");
+                       "launch semi-fused cuTENSOR T2 output pack");
+            check_cuda(cudaEventRecord(t2_built_->get(), left_stream_->get()),
+                       "record semi-fused T2 built");
         }
 
         check_cuda(cudaStreamWaitEvent(
@@ -1795,7 +1795,7 @@ private:
             const CuTensorPlanPair& plans = cutensor_plan(ac);
             (void)plans.t1.execute(
                 *cutensor_t1_, boundary_A_virtual_fast_.get(),
-                cutensor_t1_operand_.get(), cutensor_t1_logical_.get(),
+                cutensor_W1_.get(), cutensor_t1_logical_.get(),
                 cutensor_t1_workspace_.get(), right_stream_->get());
             profiler_.end(event, right_stream_->get());
             semifused_detail::pack_t1_cutensor_output_kernel<<<
@@ -1844,7 +1844,7 @@ private:
         c_in_use_ = true;
     }
 
-    void launch_left_cu(
+    void launch_D_R(
         const WorkGroup& group,
         const SemiFusedQDescriptor* q_device,
         std::uint64_t descriptor_count,
@@ -1854,18 +1854,18 @@ private:
         std::uint64_t row_base,
         const double* c_pointer)
     {
-        semifused_detail::produce_left_cu_dmma_kernel<<<
+        semifused_detail::produce_D_R_dmma_kernel<<<
             grid_cap(left_tasks, device_.sms,
                      selected_.public_plan.producer_waves_per_sm),
             semifused_detail::kThreadsPerBlock,
             semifused_detail::kTransformProducerSharedBytes,
             left_stream_->get()>>>(
-                mma_B3_.get(), T3_.get(), c_pointer, q_device,
+                mma_B3_.get(), T2_.get(), c_pointer, q_device,
                 descriptor_count, L_[active_buffer_].get(), d_, ac,
                 selected_.public_plan.row_capacity, row_base, prefix_base,
                 group.resident_c, group.l34_begin, group.l34_count);
         check_cuda(cudaGetLastError(),
-                   "launch custom semi-fused C*U producer");
+                   "launch custom semi-fused D_R producer");
     }
 
     void launch_segment(
@@ -1897,27 +1897,27 @@ private:
                 ProfileStage::LeftProducer, left_stream_->get());
             semifused_nvtx::ScopedRange range(
                 options_.enable_nvtx,
-                association == 0u ? "b4/producer/left/CU"
-                                  : "b4/producer/left/U",
+                association == 0u ? "b4/producer/left/D_R"
+                                  : "b4/producer/left/R",
                 UINT32_C(0xffd9534f));
             if (association == 0u) {
-                launch_left_cu(
+                launch_D_R(
                     group, q_device, descriptor_count, left_tasks, ac,
                     prefix_base, used_rows_, c_pointer);
             } else {
-                semifused_detail::produce_left_u_dmma_kernel<<<
+                semifused_detail::produce_R_dmma_kernel<<<
                     grid_cap(
                         left_tasks, device_.sms,
                         selected_.public_plan.producer_waves_per_sm),
                     semifused_detail::kThreadsPerBlock,
                     semifused_detail::kPlainProducerSharedBytes,
                     left_stream_->get()>>>(
-                        mma_B3_.get(), T3_.get(), q_device, descriptor_count,
+                        mma_B3_.get(), T2_.get(), q_device, descriptor_count,
                         L_[active_buffer_].get(), d_, ac,
                         selected_.public_plan.row_capacity, used_rows_,
                         prefix_base);
                 check_cuda(cudaGetLastError(),
-                           "launch specialized semi-fused plain-U producer");
+                           "launch specialized semi-fused plain-R producer");
             }
             profiler_.end(event, left_stream_->get());
         };
@@ -1925,13 +1925,13 @@ private:
         const auto launch_right = [&] {
             semifused_nvtx::ScopedRange range(
                 options_.enable_nvtx,
-                association == 0u ? "b4/producer/right/V"
-                                  : "b4/producer/right/CtV",
+                association == 0u ? "b4/producer/right/L"
+                                  : "b4/producer/right/CL",
                 UINT32_C(0xff5bc0de));
             const std::size_t event = profiler_.begin(
                 ProfileStage::RightProducer, right_stream_->get());
             if (association == 0u) {
-                semifused_detail::produce_right_v_dmma_kernel<<<
+                semifused_detail::produce_L_dmma_kernel<<<
                     grid_cap(
                         right_tasks, device_.sms,
                         selected_.public_plan.producer_waves_per_sm),
@@ -1943,7 +1943,7 @@ private:
                         selected_.public_plan.row_capacity, used_rows_,
                         prefix_base);
             } else {
-                semifused_detail::produce_right_cv_dmma_kernel<<<
+                semifused_detail::produce_CL_dmma_kernel<<<
                     grid_cap(
                         right_tasks, device_.sms,
                         selected_.public_plan.producer_waves_per_sm),
@@ -1970,6 +1970,9 @@ private:
                                  "active aggregate rows");
     }
 
+    // L_ and R_ are the left and right operands of GEMM. The kernels pack
+    // (D_R, L) for association 0 or (R, C*L) for association 1. The product
+    // L_^T R_ sums the corresponding Z contributions directly into A.
     void execute_cublas_materialized_gemm(
         std::uint64_t ac,
         double beta,
@@ -2321,14 +2324,14 @@ private:
     std::unique_ptr<Stream> gemm_stream_;
     std::unique_ptr<BlasHandle> blas_;
     std::unique_ptr<Context> cutensor_t1_;
-    std::unique_ptr<Context> cutensor_t3_;
+    std::unique_ptr<Context> cutensor_t2_;
     std::vector<CuTensorPlanPair> cutensor_plans_;
     std::array<std::unique_ptr<Event>, 2> left_ready_;
     std::array<std::unique_ptr<Event>, 2> right_ready_;
     std::array<std::unique_ptr<Event>, 2> free_;
     std::unique_ptr<Event> boundary_ready_;
     std::unique_ptr<Event> t1_built_;
-    std::unique_ptr<Event> t3_built_;
+    std::unique_ptr<Event> t2_built_;
     std::unique_ptr<Event> c_ready_;
     std::unique_ptr<Event> left_c_done_;
     std::unique_ptr<Event> right_c_done_;
@@ -2348,10 +2351,10 @@ private:
     FullTensorDeviceSixJLaunchPlan recurrence_plan_{};
     DeviceBuffer<double> boundary_A_, boundary_E_, boundary_A_virtual_fast_,
         boundary_E_virtual_fast_, C_;
-    DeviceBuffer<double> T1_, T3_;
-    DeviceBuffer<double> cutensor_t1_operand_, cutensor_t3_operand_;
-    DeviceBuffer<double> cutensor_t1_logical_, cutensor_t3_logical_;
-    DeviceBuffer<std::uint8_t> cutensor_t1_workspace_, cutensor_t3_workspace_;
+    DeviceBuffer<double> T1_, T2_;
+    DeviceBuffer<double> cutensor_W1_, cutensor_W2_;
+    DeviceBuffer<double> cutensor_t1_logical_, cutensor_t2_logical_;
+    DeviceBuffer<std::uint8_t> cutensor_t1_workspace_, cutensor_t2_workspace_;
     std::array<DeviceBuffer<double>, 2> L_, R_;
     DeviceBuffer<double> dense_output_, compact_output_;
     DeviceBuffer<std::uint64_t> failures_;

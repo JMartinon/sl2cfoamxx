@@ -15,10 +15,10 @@ Its five axes label boundary intertwiners. The library evaluates a selected comp
 
 ## The numerical organization
 
-The mathematical input consists of ten boundary spins, the Barbero–Immirzi parameter, a shell cutoff, and either boundary intertwiners or coherent-state normals. Three numerical tasks then build the amplitude:
+The mathematical input consists of ten boundary spins, the Barbero–Immirzi parameter, the virtual-spin truncation $\Delta\ell$, and either boundary intertwiners or coherent-state normals. Three numerical tasks then build the amplitude:
 
 1. **[Wigner symbols and supports](wigner-symbols.md).** Triangle inequalities and parity identify admissible channels. Normalized recurrences evaluate the required 6j sequences, which are packed into supported blocks.
-2. **[Booster tensors](boosters.md).** Minimal reduced-coefficient seeds and Lorentz-group recurrences generate the spectral integrand. Fixed quadrature fills four booster tensors on the compatible supports.
+2. **[Booster tensors](boosters.md).** Closed seeds start real Lorentz-group recurrences. Each spectral sector shares a Gauss rule across the required entries of a booster block.
 3. **[Contraction](contractions.md).** Slicing and blocking the network produce a fixed component, the complete tensor, or a coherent amplitude. Each output has its own contraction organization.
 
 ![Dependency diagram: boundary data determine admissibility supports; Wigner recurrences and booster recurrences with quadrature supply supported tensors to sliced contractions, yielding a fixed component, full tensor, or coherent amplitude.](assets/numerical-organization.svg){ #numerical-organization-figure .overview-figure }
@@ -31,7 +31,7 @@ This diagram shows dependencies rather than a mandatory order of execution. The 
 
 - **[Theory and conventions](theory.md)**
 
-    The vertex amplitude, recoupling channels, cutoff, and tensor weights.
+    The vertex amplitude, recoupling channels, truncation, and tensor weights.
 
 - **[Wigner symbols and supports](wigner-symbols.md)**
 
@@ -39,7 +39,7 @@ This diagram shows dependencies rather than a mandatory order of execution. The 
 
 - **[Boosters and quadrature](boosters.md)**
 
-    Minimal seeds, Lorentz-group recurrences, and the finite-interval integral for $B_4$.
+    The real coupling tables, energy weighting and the polynomial degree bound behind the shared quadrature.
 
 - **[Coherent states](coherent-states.md)**
 
@@ -52,6 +52,10 @@ This diagram shows dependencies rather than a mandatory order of execution. The 
 - **[Execution and memory](execution.md)**
 
     Supports, symmetry, storage, streaming, and parallel execution.
+
+- **[Reproducing the paper](reproducibility.md)**
+
+    Build the figures and tables and interpret the accuracy, timing and physics comparisons.
 
 - **[References](references.md)**
 

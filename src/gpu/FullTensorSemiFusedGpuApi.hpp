@@ -92,7 +92,7 @@ struct FullTensorSemiFusedPlan {
 // Only timings surfaced by the installed production API are retained.
 struct FullTensorSemiFusedStageProfile {
     double t1_seconds = 0.0;
-    double t3_seconds = 0.0;
+    double t2_seconds = 0.0;
     double left_producer_seconds = 0.0;
     double right_producer_seconds = 0.0;
     double final_gemm_seconds = 0.0;

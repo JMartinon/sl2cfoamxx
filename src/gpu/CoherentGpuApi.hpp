@@ -11,9 +11,9 @@
 #include <stdexcept>
 #include <type_traits>
 
-// CUDA-free boundary between the project adapter and coherent backend. There
-// is deliberately no route selector: every invocation runs the production
-// device-recurrence -> cuTENSOR X2/X3 -> real-DGEMM X4 -> exact-support tail.
+// The coherent backend builds K and X1 on the device, computes X2 and X3
+// with cuTENSOR, applies the real central matrix to form X4 with DGEMM,
+// and reduces W_x in the fused tail.
 namespace b4gpu {
 
 // Preserve the backend-facing name while sharing the exact scalar type used by

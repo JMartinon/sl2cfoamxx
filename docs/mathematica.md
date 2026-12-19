@@ -85,7 +85,7 @@ Inputs follow the shared [scientific conventions](scientific-conventions.md):
 - Spins and intertwiners are exact, nonnegative **doubled integers**: `1`
   means physical spin `1/2`. Machine-real labels such as `2.` are rejected.
 - The ten spin positions are `{j12,j13,j14,j15,j23,j24,j25,j34,j35,j45}`.
-  `Dl` is an exact nonnegative cutoff. `gamma` is finite and nonnegative;
+  `Dl` is an exact nonnegative truncation. `gamma` is finite and nonnegative;
   angles are finite reals in radians. Exact real input such as `6/5` is
   converted to machine precision.
 - Tensor coordinates use **one-based positions** in `{i1,i2,i3,i4,i5}` order.
@@ -306,7 +306,7 @@ For another location, set `SL2CFOAMXX_MATHEMATICA_PACKAGE_DIR` to the full
 built/installed `SL2CfoamXX` package directory before starting the kernel,
 or add the package's parent to `$Path`. Its optional GPU cell checks backend
 availability before running. A larger calculation is
-`RunSL2CfoamXXExample["GPU", 12, 6]`, for physical spin `j = 6` and cutoff 6.
+`RunSL2CfoamXXExample["GPU", 12, 6]`, for physical spin `j = 6` and truncation 6.
 
 The workflow uses a fresh temporary cache directory and removes its files
 on completion or failure. The returned tensor and array remain in memory.
