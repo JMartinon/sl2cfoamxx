@@ -79,6 +79,7 @@ def document_paths(root: Path) -> list[Path]:
     # Source archives need not retain .git; restrict scanning to maintained docs.
     paths = list((root / "docs").rglob("*.md"))
     paths += list((root / ".documentation").rglob("*.md"))
+    paths += list((root / ".paper").rglob("*.md"))
     paths += [root / name for name in ("README.md", "src/README.md", "mathematica/README.md", "mathematica/protocol.md")]
     return sorted(set(path for path in paths if path.is_file()))
 

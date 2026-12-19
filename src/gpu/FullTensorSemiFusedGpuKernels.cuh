@@ -102,10 +102,8 @@ __global__ void pack_booster4_mma_kernel(
     }
 }
 
-// cuTENSOR T1/T3 packs.  The recurrence kernels intentionally emit their
-// own consumer-native virtual_index recurrence order.  These tiny transforms make the
-// next contraction's k5/k2 reduction stride one. The resulting T1/T3 retain
-// l45/l23 at stride one for the producer.
+// Pack sjA and sjE with the k5 or k2 reduction index contiguous for
+// cuTENSOR. The resulting T1 and T2 have l45 and l23 contiguous.
 __global__ void pack_boundary_virtual_fast_kernel(
     const double* __restrict__ source,
     double* __restrict__ destination,
@@ -126,8 +124,7 @@ __global__ void pack_boundary_virtual_fast_kernel(
     }
 }
 
-// Source D is [k3,k2,l23,l24,x-slot] with k3 stride one.  cuTENSOR sees
-// [k2,k3,l23,l24,x-slot] so the shared k2 reduction is contiguous.
+// Pack T1[l45,i5,k4,l25,l35,i1] into padded i5 tiles for the L producer.
 __global__ void pack_t1_cutensor_output_kernel(
     const double* __restrict__ logical,
     double* __restrict__ padded,
@@ -159,21 +156,20 @@ __global__ void pack_t1_cutensor_output_kernel(
     }
 }
 
-// Convert packed logical cuTENSOR output [l23,i2,k3,l25,l24,i1]
-// to the downstream padded producer layout.
-__global__ void pack_t3_cutensor_output_kernel(
+// Pack T2[l23,i2,k3,l25,l24,i1] into padded i2 tiles for the R producer.
+__global__ void pack_t2_cutensor_output_kernel(
     const double* __restrict__ logical,
     double* __restrict__ padded,
     SemiFusedDims d,
     std::uint64_t i1_count)
 {
-    const std::uint64_t total = i1_count * d.T3;
+    const std::uint64_t total = i1_count * d.T2;
     for (std::uint64_t linear =
              static_cast<std::uint64_t>(blockIdx.x) * blockDim.x + threadIdx.x;
          linear < total;
          linear += static_cast<std::uint64_t>(gridDim.x) * blockDim.x) {
-        const std::uint64_t ii1 = linear / d.T3;
-        std::uint64_t x = linear - ii1 * d.T3;
+        const std::uint64_t ii1 = linear / d.T2;
+        std::uint64_t x = linear - ii1 * d.T2;
         const std::uint64_t il23 = x % d.Upad; x /= d.Upad;
         const std::uint64_t lane = x % kBoundaryTile; x /= kBoundaryTile;
         const std::uint64_t tile = x % d.tile2; x /= d.tile2;
@@ -196,9 +192,9 @@ __global__ void pack_t3_cutensor_output_kernel(
 // Ampere and newer consume complete 8x8 tiles through FP64 WMMA below.  Older
 // architectures use these scalar dot products over the same storage, so the
 // host-side preparation and the downstream slab layout remain identical.
-__device__ inline double compute_u_value_simt(
+__device__ inline double compute_R_value_simt(
     const double* __restrict__ B3,
-    const double* __restrict__ T3,
+    const double* __restrict__ T2,
     const SemiFusedDims& d,
     std::uint32_t ik3,
     std::uint32_t il24,
@@ -210,19 +206,19 @@ __device__ inline double compute_u_value_simt(
     std::uint32_t li2,
     std::uint32_t li3)
 {
-    const double* const k3_tile = B3 + booster3_mma_tile_offset(
+    const double* const B3_tile = B3 + booster3_mma_tile_offset(
         d, i3_tile, ik3, il34, il35);
-    const double* const t3_tile = T3 + t3_mma_tile_offset(
+    const double* const t2_tile = T2 + t2_mma_tile_offset(
         d, i2_tile, ik3, il25, il24);
     double value = 0.0;
     for (std::uint64_t u = 0; u < d.U; ++u) {
-        value += k3_tile[static_cast<std::uint64_t>(li3) * d.Upad + u] *
-                 t3_tile[static_cast<std::uint64_t>(li2) * d.Upad + u];
+        value += B3_tile[static_cast<std::uint64_t>(li3) * d.Upad + u] *
+                 t2_tile[static_cast<std::uint64_t>(li2) * d.Upad + u];
     }
     return value;
 }
 
-__device__ inline double compute_v_value_simt(
+__device__ inline double compute_L_value_simt(
     const double* __restrict__ B4,
     const double* __restrict__ T1,
     const SemiFusedDims& d,
@@ -236,21 +232,21 @@ __device__ inline double compute_v_value_simt(
     std::uint32_t li4,
     std::uint32_t li5)
 {
-    const double* const k4_tile = B4 + booster4_mma_tile_offset(
+    const double* const B4_tile = B4 + booster4_mma_tile_offset(
         d, i4_tile, ik4, il24, il34);
     const double* const t1_tile = T1 + t1_mma_tile_offset(
         d, i5_tile, ik4, il25, il35);
     double value = 0.0;
     for (std::uint64_t t = 0; t < d.T; ++t) {
         value += t1_tile[static_cast<std::uint64_t>(li5) * d.Tpad + t] *
-                 k4_tile[static_cast<std::uint64_t>(li4) * d.Tpad + t];
+                 B4_tile[static_cast<std::uint64_t>(li4) * d.Tpad + t];
     }
     return value;
 }
 
-__device__ inline void generate_u_source_simt(
+__device__ inline void generate_R_source_simt(
     const double* __restrict__ B3,
-    const double* __restrict__ T3,
+    const double* __restrict__ T2,
     double* __restrict__ source,
     const SemiFusedDims& d,
     std::uint32_t virtual_begin,
@@ -272,14 +268,14 @@ __device__ inline void generate_u_source_simt(
             linear % kBoundaryTileValues);
         const std::uint32_t li3 = boundary_index / kBoundaryTile;
         const std::uint32_t li2 = boundary_index % kBoundaryTile;
-        source[linear] = compute_u_value_simt(
-            B3, T3, d, virtual_begin + virtual_index, il24, il34, il35, il25,
+        source[linear] = compute_R_value_simt(
+            B3, T2, d, virtual_begin + virtual_index, il24, il34, il35, il25,
             i2_tile, i3_tile, li2, li3);
     }
     __syncthreads();
 }
 
-__device__ inline void generate_v_source_simt(
+__device__ inline void generate_L_source_simt(
     const double* __restrict__ B4,
     const double* __restrict__ T1,
     double* __restrict__ source,
@@ -303,7 +299,7 @@ __device__ inline void generate_v_source_simt(
             linear % kBoundaryTileValues);
         const std::uint32_t li5 = boundary_index / kBoundaryTile;
         const std::uint32_t li4 = boundary_index % kBoundaryTile;
-        source[linear] = compute_v_value_simt(
+        source[linear] = compute_L_value_simt(
             B4, T1, d, virtual_begin + virtual_index, il24, il34, il35, il25,
             i4_tile, i5_tile, li4, li5);
     }
@@ -330,9 +326,9 @@ __device__ inline void scale_accumulator(MmaAcc& fragment, double scale)
     }
 }
 
-__device__ inline void compute_u_fragment(
+__device__ inline void compute_R_fragment(
     const double* __restrict__ B3,
-    const double* __restrict__ T3,
+    const double* __restrict__ T2,
     const SemiFusedDims& d,
     std::uint32_t ik3,
     std::uint32_t il24,
@@ -345,7 +341,7 @@ __device__ inline void compute_u_fragment(
 {
     const double* const a = B3 + booster3_mma_tile_offset(
         d, i3_tile, ik3, il34, il35);
-    const double* const b = T3 + t3_mma_tile_offset(
+    const double* const b = T2 + t2_mma_tile_offset(
         d, i2_tile, ik3, il25, il24);
     wmma::fill_fragment(accum, 0.0);
     for (std::uint64_t k = 0; k < d.Upad; k += kMmaK) {
@@ -357,7 +353,7 @@ __device__ inline void compute_u_fragment(
     }
 }
 
-__device__ inline void compute_v_fragment(
+__device__ inline void compute_L_fragment(
     const double* __restrict__ B4,
     const double* __restrict__ T1,
     const SemiFusedDims& d,
@@ -384,9 +380,9 @@ __device__ inline void compute_v_fragment(
     }
 }
 
-__device__ inline void generate_u_source(
+__device__ inline void generate_R_source(
     const double* __restrict__ B3,
-    const double* __restrict__ T3,
+    const double* __restrict__ T2,
     double* __restrict__ source,
     const SemiFusedDims& d,
     std::uint32_t virtual_begin,
@@ -412,8 +408,8 @@ __device__ inline void generate_u_source(
         const std::uint32_t local = group + warp;
         if (local < virtual_count) {
             MmaAcc accum;
-            compute_u_fragment(
-                B3, T3, d, virtual_begin + local, il24, il34, il35,
+            compute_R_fragment(
+                B3, T2, d, virtual_begin + local, il24, il34, il35,
                 il25, i2_tile, i3_tile, accum);
             wmma::store_matrix_sync(
                 source + static_cast<std::uint64_t>(local) * kBoundaryTileValues,
@@ -423,7 +419,7 @@ __device__ inline void generate_u_source(
     __syncthreads();
 }
 
-__device__ inline void generate_v_source(
+__device__ inline void generate_L_source(
     const double* __restrict__ B4,
     const double* __restrict__ T1,
     double* __restrict__ source,
@@ -451,7 +447,7 @@ __device__ inline void generate_v_source(
         const std::uint32_t local = group + warp;
         if (local < virtual_count) {
             MmaAcc accum;
-            compute_v_fragment(
+            compute_L_fragment(
                 B4, T1, d, virtual_begin + local, il24, il34, il35,
                 il25, i4_tile, i5_tile, accum);
             wmma::store_matrix_sync(
@@ -482,15 +478,14 @@ __device__ inline const double* c_block_pointer(
         : c_base + d.K4 * d.K3 * z;
 }
 
-// Association 1: write plain U into L.  This kernel has no C staging and no
-// association branch.  Ampere uses one warp per virtual_index row; the pre-Ampere path
-// assigns scalar dot products cooperatively across the CTA.
-__global__ void produce_left_u_dmma_kernel(
+// Association 1 writes R into the left GEMM operand. Ampere uses one warp
+// per k3 row. Older devices share scalar dot products across the CTA.
+__global__ void produce_R_dmma_kernel(
     const double* __restrict__ B3,
-    const double* __restrict__ T3_all,
+    const double* __restrict__ T2_all,
     const SemiFusedQDescriptor* __restrict__ descriptors,
     std::uint64_t descriptor_count,
-    double* __restrict__ L,
+    double* __restrict__ R,
     SemiFusedDims d,
     std::uint64_t i1_count,
     std::uint64_t capacity,
@@ -514,7 +509,7 @@ __global__ void produce_left_u_dmma_kernel(
         const SemiFusedQDescriptor q = descriptors[qi];
         const std::uint32_t tile3 = static_cast<std::uint32_t>(m_tile % d.tile3);
         const std::uint32_t tile2 = static_cast<std::uint32_t>(m_tile / d.tile3);
-        const double* const T3 = T3_all + i1 * d.T3;
+        const double* const T2 = T2_all + i1 * d.T2;
         const double orbit_scale = q.orbit_kind == 1u ? 0.5 : 1.0;
         const std::uint64_t qrow = row_base + (q.row_prefix - prefix_base);
 
@@ -525,8 +520,8 @@ __global__ void produce_left_u_dmma_kernel(
             const std::uint32_t local = i0 + warp;
             if (warp < icount) {
                 MmaAcc accum;
-                compute_u_fragment(
-                    B3, T3, d, q.k3_begin + local,
+                compute_R_fragment(
+                    B3, T2, d, q.k3_begin + local,
                     q.il24, q.il34, q.il35, p, tile2, tile3, accum);
                 scale_accumulator(accum, orbit_scale);
                 wmma::store_matrix_sync(
@@ -547,7 +542,7 @@ __global__ void produce_left_u_dmma_kernel(
                     const std::uint64_t m = ii2 + d.I2 * ii3;
                     const std::uint64_t row = qrow +
                         static_cast<std::uint64_t>(p) * q.k3_count + i0 + ib;
-                    L[i1 * capacity * d.M + row + capacity * m] =
+                    R[i1 * capacity * d.M + row + capacity * m] =
                         output_stage[ib * kBoundaryTileValues + boundary_index];
                 }
             }
@@ -569,7 +564,7 @@ __global__ void produce_left_u_dmma_kernel(
         const SemiFusedQDescriptor q = descriptors[qi];
         const std::uint32_t tile3 = static_cast<std::uint32_t>(m_tile % d.tile3);
         const std::uint32_t tile2 = static_cast<std::uint32_t>(m_tile / d.tile3);
-        const double* const T3 = T3_all + i1 * d.T3;
+        const double* const T2 = T2_all + i1 * d.T2;
         const double orbit_scale = q.orbit_kind == 1u ? 0.5 : 1.0;
         const std::uint64_t qrow = row_base + (q.row_prefix - prefix_base);
         const std::uint64_t values =
@@ -590,9 +585,9 @@ __global__ void produce_left_u_dmma_kernel(
                 const std::uint64_t m = ii2 + d.I2 * ii3;
                 const std::uint64_t row = qrow +
                     static_cast<std::uint64_t>(p) * q.k3_count + ib;
-                L[i1 * capacity * d.M + row + capacity * m] =
-                    orbit_scale * compute_u_value_simt(
-                        B3, T3, d, q.k3_begin + ib,
+                R[i1 * capacity * d.M + row + capacity * m] =
+                    orbit_scale * compute_R_value_simt(
+                        B3, T2, d, q.k3_begin + ib,
                         q.il24, q.il34, q.il35, p,
                         tile2, tile3, li2, li3);
             }
@@ -601,17 +596,16 @@ __global__ void produce_left_u_dmma_kernel(
 #endif
 }
 
-// Association-0 fused producer.  It forms B3*T3 fragments and contracts them
-// with C directly into the descriptor's materialized L slab.  The compact
-// source prefixes are independent of the final row prefixes because nk3 and
-// nk4 need not match.
-__global__ void produce_left_cu_dmma_kernel(
+// Association 0 forms R from B3 and T2 in fragments, then writes D_R = C^T R
+// directly into the left GEMM operand. The source and output row counts
+// can differ because the k3 and k4 ranges have independent lengths.
+__global__ void produce_D_R_dmma_kernel(
     const double* __restrict__ B3,
-    const double* __restrict__ T3_all,
+    const double* __restrict__ T2_all,
     const double* __restrict__ c_base,
     const SemiFusedQDescriptor* __restrict__ descriptors,
     std::uint64_t descriptor_count,
-    double* __restrict__ L,
+    double* __restrict__ D_R,
     SemiFusedDims d,
     std::uint64_t i1_count,
     std::uint64_t capacity,
@@ -641,7 +635,7 @@ __global__ void produce_left_cu_dmma_kernel(
         const SemiFusedQDescriptor q = descriptors[qi];
         const std::uint32_t tile3 = static_cast<std::uint32_t>(m_tile % d.tile3);
         const std::uint32_t tile2 = static_cast<std::uint32_t>(m_tile / d.tile3);
-        const double* const T3 = T3_all + i1 * d.T3;
+        const double* const T2 = T2_all + i1 * d.T2;
         const double* const C = c_block_pointer(
             c_base, q, d, resident_c,
             streamed_l34_begin, streamed_l34_count);
@@ -649,8 +643,8 @@ __global__ void produce_left_cu_dmma_kernel(
         const std::uint64_t qrow = row_base + (q.row_prefix - prefix_base);
         const bool source_fits = q.k3_count <= kVirtualSourceCapacity;
         if (source_fits) {
-            generate_u_source(
-                B3, T3, source, d, q.k3_begin, q.k3_count,
+            generate_R_source(
+                B3, T2, source, d, q.k3_begin, q.k3_count,
                 q.il24, q.il34, q.il35, p, tile2, tile3);
         }
 
@@ -673,8 +667,8 @@ __global__ void produce_left_cu_dmma_kernel(
                     ? q.k3_count
                     : min_u32(kVirtualSourceCapacity, q.k3_count - i0);
                 if (!source_fits) {
-                    generate_u_source(
-                        B3, T3, source, d, q.k3_begin + i0, icount,
+                    generate_R_source(
+                        B3, T2, source, d, q.k3_begin + i0, icount,
                         q.il24, q.il34, q.il35, p, tile2, tile3);
                 }
                 for (std::uint64_t linear = threadIdx.x;
@@ -723,7 +717,7 @@ __global__ void produce_left_cu_dmma_kernel(
                     const std::uint64_t m = ii2 + d.I2 * ii3;
                     const std::uint64_t row = qrow +
                         static_cast<std::uint64_t>(p) * q.k4_count + j0 + jb;
-                    L[i1 * capacity * d.M + row + capacity * m] =
+                    D_R[i1 * capacity * d.M + row + capacity * m] =
                         output_stage[jb * kBoundaryTileValues + boundary_index];
                 }
             }
@@ -749,7 +743,7 @@ __global__ void produce_left_cu_dmma_kernel(
         const SemiFusedQDescriptor q = descriptors[qi];
         const std::uint32_t tile3 = static_cast<std::uint32_t>(m_tile % d.tile3);
         const std::uint32_t tile2 = static_cast<std::uint32_t>(m_tile / d.tile3);
-        const double* const T3 = T3_all + i1 * d.T3;
+        const double* const T2 = T2_all + i1 * d.T2;
         const double* const C = c_block_pointer(
             c_base, q, d, resident_c,
             streamed_l34_begin, streamed_l34_count);
@@ -757,8 +751,8 @@ __global__ void produce_left_cu_dmma_kernel(
         const std::uint64_t qrow = row_base + (q.row_prefix - prefix_base);
         const bool source_fits = q.k3_count <= kVirtualSourceCapacity;
         if (source_fits) {
-            generate_u_source_simt(
-                B3, T3, source, d, q.k3_begin, q.k3_count,
+            generate_R_source_simt(
+                B3, T2, source, d, q.k3_begin, q.k3_count,
                 q.il24, q.il34, q.il35, p, tile2, tile3);
         }
 
@@ -786,8 +780,8 @@ __global__ void produce_left_cu_dmma_kernel(
                     ? q.k3_count
                     : min_u32(kVirtualSourceCapacity, q.k3_count - i0);
                 if (!source_fits) {
-                    generate_u_source_simt(
-                        B3, T3, source, d, q.k3_begin + i0, icount,
+                    generate_R_source_simt(
+                        B3, T2, source, d, q.k3_begin + i0, icount,
                         q.il24, q.il34, q.il35, p, tile2, tile3);
                 }
                 for (std::uint64_t linear = threadIdx.x;
@@ -822,7 +816,7 @@ __global__ void produce_left_cu_dmma_kernel(
                     const std::uint64_t m = ii2 + d.I2 * ii3;
                     const std::uint64_t row = qrow +
                         static_cast<std::uint64_t>(p) * q.k4_count + j0 + jb;
-                    L[i1 * capacity * d.M + row + capacity * m] =
+                    D_R[i1 * capacity * d.M + row + capacity * m] =
                         orbit_scale * output_stage[linear];
                 }
             }
@@ -832,13 +826,13 @@ __global__ void produce_left_cu_dmma_kernel(
 #endif
 }
 
-// ---------------------------------------------------------------------------
-__global__ void produce_right_v_dmma_kernel(
+// Association 0 writes L into the right GEMM operand.
+__global__ void produce_L_dmma_kernel(
     const double* __restrict__ B4,
     const double* __restrict__ T1_all,
     const SemiFusedQDescriptor* __restrict__ descriptors,
     std::uint64_t descriptor_count,
-    double* __restrict__ R,
+    double* __restrict__ L,
     SemiFusedDims d,
     std::uint64_t i1_count,
     std::uint64_t capacity,
@@ -872,7 +866,7 @@ __global__ void produce_right_v_dmma_kernel(
             const std::uint32_t local = j0 + warp;
             if (warp < jcount) {
                 MmaAcc accum;
-                compute_v_fragment(
+                compute_L_fragment(
                     B4, T1, d, q.k4_begin + local,
                     q.il24, q.il34, q.il35, p, tile4, tile5, accum);
                 wmma::store_matrix_sync(
@@ -893,7 +887,7 @@ __global__ void produce_right_v_dmma_kernel(
                     const std::uint64_t n = ii4 + d.I4 * ii5;
                     const std::uint64_t row = qrow +
                         static_cast<std::uint64_t>(p) * q.k4_count + j0 + jb;
-                    R[i1 * capacity * d.N + row + capacity * n] =
+                    L[i1 * capacity * d.N + row + capacity * n] =
                         output_stage[jb * kBoundaryTileValues + boundary_index];
                 }
             }
@@ -935,8 +929,8 @@ __global__ void produce_right_v_dmma_kernel(
                 const std::uint64_t n = ii4 + d.I4 * ii5;
                 const std::uint64_t row = qrow +
                     static_cast<std::uint64_t>(p) * q.k4_count + jb;
-                R[i1 * capacity * d.N + row + capacity * n] =
-                    compute_v_value_simt(
+                L[i1 * capacity * d.N + row + capacity * n] =
+                    compute_L_value_simt(
                         B4, T1, d, q.k4_begin + jb,
                         q.il24, q.il34, q.il35, p,
                         tile4, tile5, li4, li5);
@@ -946,14 +940,14 @@ __global__ void produce_right_v_dmma_kernel(
 #endif
 }
 
-// Association 1: form V on chip, then C^T V, and write only transformed R.
-__global__ void produce_right_cv_dmma_kernel(
+// Association 1 forms L on chip and writes C*L into the right GEMM operand.
+__global__ void produce_CL_dmma_kernel(
     const double* __restrict__ B4,
     const double* __restrict__ T1_all,
     const double* __restrict__ c_base,
     const SemiFusedQDescriptor* __restrict__ descriptors,
     std::uint64_t descriptor_count,
-    double* __restrict__ R,
+    double* __restrict__ CL,
     SemiFusedDims d,
     std::uint64_t i1_count,
     std::uint64_t capacity,
@@ -990,7 +984,7 @@ __global__ void produce_right_cv_dmma_kernel(
         const std::uint64_t qrow = row_base + (q.row_prefix - prefix_base);
         const bool source_fits = q.k4_count <= kVirtualSourceCapacity;
         if (source_fits) {
-            generate_v_source(
+            generate_L_source(
                 B4, T1, source, d, q.k4_begin, q.k4_count,
                 q.il24, q.il34, q.il35, p, tile4, tile5);
         }
@@ -1014,7 +1008,7 @@ __global__ void produce_right_cv_dmma_kernel(
                     ? q.k4_count
                     : min_u32(kVirtualSourceCapacity, q.k4_count - j0);
                 if (!source_fits) {
-                    generate_v_source(
+                    generate_L_source(
                         B4, T1, source, d, q.k4_begin + j0, jcount,
                         q.il24, q.il34, q.il35, p, tile4, tile5);
                 }
@@ -1063,7 +1057,7 @@ __global__ void produce_right_cv_dmma_kernel(
                     const std::uint64_t n = ii4 + d.I4 * ii5;
                     const std::uint64_t row = qrow +
                         static_cast<std::uint64_t>(p) * q.k3_count + i0 + ib;
-                    R[i1 * capacity * d.N + row + capacity * n] =
+                    CL[i1 * capacity * d.N + row + capacity * n] =
                         output_stage[ib * kBoundaryTileValues + boundary_index];
                 }
             }
@@ -1096,7 +1090,7 @@ __global__ void produce_right_cv_dmma_kernel(
         const std::uint64_t qrow = row_base + (q.row_prefix - prefix_base);
         const bool source_fits = q.k4_count <= kVirtualSourceCapacity;
         if (source_fits) {
-            generate_v_source_simt(
+            generate_L_source_simt(
                 B4, T1, source, d, q.k4_begin, q.k4_count,
                 q.il24, q.il34, q.il35, p, tile4, tile5);
         }
@@ -1125,7 +1119,7 @@ __global__ void produce_right_cv_dmma_kernel(
                     ? q.k4_count
                     : min_u32(kVirtualSourceCapacity, q.k4_count - j0);
                 if (!source_fits) {
-                    generate_v_source_simt(
+                    generate_L_source_simt(
                         B4, T1, source, d, q.k4_begin + j0, jcount,
                         q.il24, q.il34, q.il35, p, tile4, tile5);
                 }
@@ -1161,7 +1155,7 @@ __global__ void produce_right_cv_dmma_kernel(
                     const std::uint64_t n = ii4 + d.I4 * ii5;
                     const std::uint64_t row = qrow +
                         static_cast<std::uint64_t>(p) * q.k3_count + i0 + ib;
-                    R[i1 * capacity * d.N + row + capacity * n] =
+                    CL[i1 * capacity * d.N + row + capacity * n] =
                         output_stage[linear];
                 }
             }

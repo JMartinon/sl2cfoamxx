@@ -2,7 +2,7 @@
 # SPDX-FileCopyrightText: 2026 Jeremy Martinon
 # SPDX-License-Identifier: GPL-3.0-or-later
 
-"""Render the two author-supplied TikZ diagrams as self-contained SVG assets."""
+"""Render the four diagrams from the paper as self-contained SVG assets."""
 
 from pathlib import Path
 import shutil
@@ -23,40 +23,28 @@ FIGURES = {
     "vertex-tensor-network": (
         "Tensor network for the full rank-five Lorentzian EPRL vertex",
         "Five green weighted 6j tensors S_A through S_E and four blue booster "
-        "tensors B^(2) through B^(5) are connected by labeled index junctions. "
+        "tensors B2 through B5 are connected by labeled index junctions. "
         "The five boundary intertwiners remain open; all other indices are summed. "
         "Crossings without a labeled junction do not connect.",
     ),
-}
-
-# Preserve the TikZ geometry while making its ink respond to the embedding
-# page's color-scheme. The SVG canvas remains transparent in either theme.
-# Tensor fills keep their original pastels; their TikZ labels use a fixed dark
-# color so label contrast does not depend on the page background.
-PALETTE = {
-    "ink": ("rgb(0%, 0%, 0%)", "#d5dee8"),
-    "inverse": ("rgb(100%, 100%, 100%)", "#20232d"),
-    "red": ("rgb(79.998779%, 0%, 0%)", "#ff9696"),
-    "blue": ("rgb(25%, 25%, 100%)", "#a2b7ff"),
-    "sixj": ("rgb(84.999084%, 100%, 84.999084%)", "rgb(84.999084%, 100%, 84.999084%)"),
-    "booster": ("rgb(84.999084%, 84.999084%, 100%)", "rgb(84.999084%, 84.999084%, 100%)"),
+    "contraction-cpu": (
+        "CPU contraction order",
+        "The two outer reductions T1 and T2 feed L and R. Their contraction with the central Wigner tensor finishes each slice.",
+    ),
+    "contraction-coherent-gpu": (
+        "Coherent GPU contraction order",
+        "The coherent GPU tree forms X1 through X4 and reduces the remaining virtual spins to obtain each x contribution.",
+    ),
 }
 
 
-def themed_svg(document):
-    for name, (light, _) in PALETTE.items():
-        for attribute in ("fill", "stroke"):
-            document = document.replace(
-                f'{attribute}="{light}"', f'{attribute}="var(--figure-{name})"'
-            )
-    light = " ".join(f"--figure-{name}: {colors[0]};" for name, colors in PALETTE.items())
-    dark = " ".join(f"--figure-{name}: {colors[1]};" for name, colors in PALETTE.items())
-    style = (
-        f"\n<style>\n:root {{ {light} }}\n"
-        f"@media (prefers-color-scheme: dark) {{ :root {{ {dark} }} }}\n"
-        f"@media print {{ :root {{ {light} }} }}\n</style>"
-    )
-    return document, style
+def diagram_source(number):
+    layout = ROOT / ".paper/layout"
+    preamble = (layout / "paper.tex").read_text().split(r"\begin{document}")[0]
+    preamble = preamble.replace("[10pt]{article}", "[10pt,border=6pt]{standalone}")
+    preamble = "\n".join(line for line in preamble.splitlines() if "{geometry}" not in line)
+    body = (layout / f"figure-{number:02d}.tex").read_text()
+    return f"{preamble}\n\\begin{{document}}\n{body}\n\\end{{document}}\n"
 
 
 def main():
@@ -67,8 +55,9 @@ def main():
     assets = DOCUMENTATION / "theory/assets"
     with tempfile.TemporaryDirectory(prefix="sl2cfoam-figures-") as directory:
         build = Path(directory)
-        for name, (title, description) in FIGURES.items():
-            source = DOCUMENTATION / "figures" / f"{name}.tex"
+        for number, (name, (title, description)) in enumerate(FIGURES.items(), start=1):
+            source = build / f"{name}.tex"
+            source.write_text(diagram_source(number))
             command = [
                 "pdflatex", "-no-shell-escape", "-interaction=nonstopmode",
                 "-halt-on-error", f"-output-directory={build}", str(source),
@@ -81,7 +70,7 @@ def main():
 
             svg = build / f"{name}.svg"
             subprocess.run(["pdf2svg", str(build / f"{name}.pdf"), str(svg)], check=True)
-            document, style = themed_svg(svg.read_text())
+            document = svg.read_text()
             start = document.index("<svg ")
             end = document.index(">", start)
             document = (
@@ -92,7 +81,7 @@ def main():
                 + '\n<!-- SPDX-License-Identifier: GPL-3.0-or-later -->'
                 + f'\n<title id="figure-title">{escape(title)}</title>'
                 + f'\n<desc id="figure-description">{escape(description)}</desc>'
-                + style
+                + '\n<rect width="100%" height="100%" fill="white"/>'
                 + document[end + 1:]
             )
             output = assets / f"{name}.svg"

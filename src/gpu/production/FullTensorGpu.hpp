@@ -38,23 +38,17 @@ using FullTensorProgressReset = void (*)(void* context) noexcept;
 // Final full-tensor GPU algorithm
 // -----------------------------------------------------------------------------
 //
-//   recurrence-fused W1 = sjB*B5      recurrence-fused W3 = sjD*B2
-//                 |                                  |
-//          binary cuTENSOR T1                  binary cuTENSOR T3
-//                 |                                  |
-//       custom C^T*V producer              custom C*U producer
-//                 |                                  |
-//           materialized R slab                materialized L slab
-//                 +---------------+------------------+
-//                                 |
-//                     cublasDgemmStridedBatched
-//                                 |
-//                   compact reflection fold/slab
-//                                 |
-//                         rank-five output tensor
+// Section 6 uses the following two branches for each x.
 //
-// The public API exposes this single fixed contraction route; only its bounded
-// memory and profiling controls are configurable.
+//   W1 = sjB * B5                     W2 = sjD * B2
+//   T1 = sum_k5 sjA * W1              T2 = sum_k2 W2 * sjE
+//   L  = sum_l45 B4 * T1              R  = sum_l23 B3 * T2
+//
+// The kernels generate W1 and W2 during the Wigner recurrence. cuTENSOR
+// reduces k5 and k2. The producers then build the two GEMM operands for
+// the cheaper association of Z = sum_l25 R^T C L. They apply C to L or
+// C^T to R on chip. Batched GEMM accumulates Z into the output slices,
+// followed by the reflection fold for symmetric data.
 
 struct FullTensorGpuOptions {
     DeviceMemoryPolicy memory{};
@@ -117,7 +111,7 @@ struct FullTensorGpuProfile {
 
     double initialization_seconds = 0.0;
     double t1_seconds = 0.0;
-    double t3_seconds = 0.0;
+    double t2_seconds = 0.0;
     double left_producer_seconds = 0.0;
     double right_producer_seconds = 0.0;
     double final_gemm_seconds = 0.0;

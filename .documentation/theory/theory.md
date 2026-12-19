@@ -17,10 +17,10 @@ The booster decomposition separates its Lorentzian representation theory into SU
 **Figure 1. The vertex in the booster decomposition.** The central SU(2)
 network contains the boundary intertwiner $i_1$ and the summed intertwiners
 $k_2,\ldots,k_5$. The four surrounding booster diagrams connect $k_a$ to
-$i_a$ for $a=2,3,4,5$. Gauge-fixed tetrahedron 1, at the upper left, has no booster:
-its links retain $j_{12},j_{13},j_{14},j_{15}$, while the other six links
-carry $\ell_{ab}$. The drawing shows connectivity and recoupling pairs; the
-ordered conventions are specified in the table below. Rendered from TikZ drawing, following the graphical presentation in
+$i_a$ for $a=2,3,4,5$. Gauge-fixed tetrahedron 1, at the upper left, has no booster.
+Its links retain $j_{12},j_{13},j_{14},j_{15}$, while the other six links
+carry $\ell_{ab}$. The drawing shows connectivity and recoupling pairs. The
+ordered conventions are specified in the table below. The TikZ drawing follows
 [Donà and Frisoni](https://arxiv.org/abs/2202.04360).
 </figcaption>
 
@@ -28,26 +28,26 @@ ordered conventions are specified in the table below. Rendered from TikZ drawing
 
 ## Simplicity constraints and the two Y-maps
 
-We denote the SL(2,$\mathbb C$) principal-series representation labels by $(\rho,k)$, with $\rho\in\mathbb R$ and $k$ a half-integer. The library supports **two simplicity prescriptions**, which assign these labels to each boundary spin:
+The SL(2,$\mathbb C$) principal-series representation for face $ab$ has labels
 
 $$
-\begin{aligned}
-\text{Usual prescription (default):}\qquad
-&(\rho_{ab},k_{ab})=(\gamma j_{ab},j_{ab}),\\[4pt]
-\text{Shifted prescription:}\qquad
-&(\rho_{ab},k_{ab})=(\gamma(j_{ab}+1),j_{ab}).
-\end{aligned}
+(\rho_{ab},k_{ab})=(\gamma(j_{ab}+\eta),j_{ab}),\qquad \eta\in\{0,1\}.
 $$
+
+In C++, `LibraryConfig::simplicity_constraint` selects
+`SimplicityConstraint::gamma_j` ($\eta=0$, the default) or
+`SimplicityConstraint::gamma_j_p1` ($\eta=1$). The semiclassical amplitude
+comparison in Section 8 of the paper uses $\eta=1$.
 
 In both cases the Y-map embeds the boundary SU(2) spin $j_{ab}$ into the lowest SU(2) subspace of the selected SL(2,$\mathbb C$) representation. The prescription fixes the Lorentzian labels used throughout the booster computation and therefore the vertex being evaluated. Both prescriptions are supported for fixed, full-tensor, and coherent amplitudes.
 
-The shifted choice is also the convention used in [Gozzini's `sl2cfoam-next` paper](https://arxiv.org/abs/2107.13952), which cites [Alexandrov](https://arxiv.org/abs/1004.2260) and [Ding and Rovelli](https://arxiv.org/abs/0911.0543) in its discussion of weakly imposing the linear simplicity constraints. Alexandrov derives the shifted Lorentzian restriction explicitly; Ding and Rovelli develop the weak-constraint construction in the Euclidean theory. See [the simplicity references](references.md#simplicity-constraints-and-y-map) for their respective roles.
+The shifted choice is also the convention used in [Gozzini's `sl2cfoam-next` paper](https://arxiv.org/abs/2107.13952), which cites [Alexandrov](https://arxiv.org/abs/1004.2260) and [Ding and Rovelli](https://arxiv.org/abs/0911.0543) in its discussion of weakly imposing the linear simplicity constraints. Alexandrov derives the shifted Lorentzian restriction explicitly. Ding and Rovelli develop the weak-constraint construction in the Euclidean theory. See [the simplicity references](references.md#simplicity-constraints-and-y-map) for their respective roles.
 
-The link label $k_{ab}$ in $(\rho_{ab},k_{ab})$ is an SL(2,$\mathbb C$) representation label. The single-node labels $k_a$ used below are instead SU(2) intertwiners summed in the booster decomposition. The subscripts distinguish these two conventional uses of $k$.
+The link label $k_{ab}$ in $(\rho_{ab},k_{ab})$ is an SL(2,$\mathbb C$) representation label. The single-node labels $k_a$ used below are SU(2) intertwiners summed in the booster decomposition. The subscripts distinguish these two conventional uses of $k$.
 
 ## Doubled labels and recoupling channels
 
-All angular momenta in the equations on this page are ordinary spins. In memory, a half-integer $j$ is represented by the integer $J=2j$. This makes admissibility exact at the level of integer arithmetic:
+In this subsection only, capitals denote doubled spins. The [booster recurrence](boosters.md) uses physical spins on all three axes. The public `DSpins` and `DIntertwiners` arrays store the doubled integers $J=2j$ and $I=2i$. The triangle and parity tests use integer arithmetic,
 
 $$
 |J_1-J_2|\le J_3\le J_1+J_2,
@@ -65,7 +65,7 @@ I_{\min}=\max(|J_a-J_b|,|J_c-J_d|),\qquad
 I_{\max}=\min(J_a+J_b,J_c+J_d),
 $$
 
-provided the two pair sums have equal parity and the interval is nonempty. Thus the length of an intertwiner axis counts admissible representations; it is not the numerical value of its largest label.
+provided the two pair sums have equal parity and the interval is nonempty. The axis length is $(I_{\max}-I_{\min})/2+1$ for such an interval.
 
 The five channel pairings are
 
@@ -77,58 +77,86 @@ The five channel pairings are
 | 4 | $(j_{45},j_{14})$ | $(j_{24},j_{34})$ |
 | 5 | $(j_{15},j_{25})$ | $(j_{35},j_{45})$ |
 
-The full vertex and the coherent coefficients use these compatible bases. A change of pairing generally mixes intertwiner components through a Racah transformation. An equal numerical label in another pairing does not identify the same basis vector. Spin and normal permutations must therefore be kept together when constructing coherent boundary data.
+The full vertex and the coherent coefficients use these compatible bases. A change of pairing generally mixes intertwiner components through a Racah transformation. Spin and normal permutations must therefore be kept together when constructing coherent boundary data.
 
 ## Truncating the virtual spins
 
-The six spins joining tetrahedra 2 through 5 are extended beyond their boundary values:
+The six links joining tetrahedra 2 through 5 carry virtual spins.
+Each $\ell_{ab}$ starts at $j_{ab}$ and increases in unit steps. The
+untruncated vertex sums these spins to infinity. The nonnegative integer
+argument `Dl` sets a common truncation $\Delta\ell$ with domain
 
 $$
 \mathcal E=\{23,24,25,34,35,45\},\qquad
-\ell_{ab}\in\{j_{ab},j_{ab}+1,j_{ab}+2,\ldots\}.
+\mathcal L_{\Delta\ell}=
+\prod_{ab\in\mathcal E}\{j_{ab},j_{ab}+1,\ldots,j_{ab}+\Delta\ell\}.
 $$
 
-The infinite amplitude sums over all these virtual spins. The numerical amplitude instead uses a common cutoff:
-
-$$
-\ell_{ab}\in\{j_{ab},j_{ab}+1,\ldots,j_{ab}+\Delta\ell\}
-\qquad\text{for every }ab\in\mathcal E.
-$$
-
-This is a six-dimensional box, with $(\Delta\ell+1)^6$ candidate shell combinations before admissibility pruning: each virtual spin has its own upper bound. The four links incident on gauge-fixed tetrahedron 1 retain their boundary spins.
-
-The cutoff counts ordinary-spin increments. In memory, the doubled virtual labels therefore run over
-
-$$
-L_{ab}\in\{J_{ab},J_{ab}+2,\ldots,J_{ab}+2\Delta\ell\}.
-$$
-
-At $\Delta\ell=0$, all virtual spins equal their boundary values, but the internal intertwiner and recoupling sums remain.
+This bounds each increment independently. The six-dimensional box has
+$(\Delta\ell+1)^6$ candidate configurations before admissibility restrictions.
+The four links incident on the gauge-fixed tetrahedron retain
+$\ell_{1a}=j_{1a}$. In memory the doubled labels run from $J_{ab}$ to
+$J_{ab}+2\Delta\ell$ in steps of two. At $\Delta\ell=0$ the internal
+intertwiner and recoupling sums remain.
 
 ## Factorization into a tensor network
 
-The SU(2) 15j factor can be expressed as a sum over an additional recoupling spin $x$ of a product of five 6j symbols. Let $S_A,\ldots,S_E$ denote their weighted tensor representations, including the dimension and phase factors used in the implementation. With fixed boundary-spin arguments suppressed, the network is
+Write $d_s=2s+1$. For fixed boundary spins and intertwiner labels, the
+truncated vertex is
 
 $$
 \begin{aligned}
-A_{i_1i_2i_3i_4i_5}(\Delta\ell)
-={}&\sum_{\substack{\{\ell_{ab}\}_{ab\in\mathcal E}\\
-j_{ab}\le\ell_{ab}\le j_{ab}+\Delta\ell}}
-\sum_{k_2,k_3,k_4,k_5,x}\\
-&\times
-S_A(x,i_1,k_5,\ell_{25})
-S_B(x,k_5,k_4,\ell_{35},\ell_{45})\\
-&\times S_C(x,k_3,k_4,\ell_{24},\ell_{34},\ell_{35})
-S_D(x,k_3,k_2,\ell_{23},\ell_{24})\\
-&\times S_E(x,i_1,k_2,\ell_{25})\\
-&\times B^{(2)}_{i_2,k_2,\ell_{23},\ell_{24},\ell_{25}}
-B^{(3)}_{i_3,k_3,\ell_{34},\ell_{35},\ell_{23}}\\
-&\times B^{(4)}_{i_4,k_4,\ell_{45},\ell_{24},\ell_{34}}
-B^{(5)}_{i_5,k_5,\ell_{25},\ell_{35},\ell_{45}}.
+A_{\boldsymbol i}(\Delta\ell)
+&=A_v(\boldsymbol j,\boldsymbol i;\Delta\ell)\\
+&=\left(\prod_{a=1}^5\sqrt{d_{i_a}}\right)
+\sum_{\boldsymbol\ell\in\mathcal L_{\Delta\ell}}\sum_{\boldsymbol k}
+\{15j\}(\boldsymbol j_1,\boldsymbol\ell;i_1,\boldsymbol k)
+\prod_{a=2}^5d_{k_a} B_4^\gamma(\boldsymbol j_a,\boldsymbol\ell_a;i_a,k_a).
 \end{aligned}
 $$
 
-$B^{(a)}$ identifies the tetrahedron; each is a four-valent $B_4$ function. The internal $k_2,\ldots,k_5$ are SU(2) recoupling channels. A second virtual discrete label occurs inside the spectral representation of each booster; it is not one of these external contraction indices.
+The lists $\boldsymbol j_a$ follow the pairings above. Replace each
+spin by its virtual value to obtain $\boldsymbol\ell_a$.
+Each $k_a$ in $\boldsymbol k=(k_2,k_3,k_4,k_5)$ labels an admissible SU(2)
+intertwiner for $\boldsymbol\ell_a$. Inside a [booster](boosters.md), the
+spectral sector $\nu$ labels a separate sum.
+
+Recoupling the first-kind $15j$ symbol introduces one auxiliary spin $x$
+and five bare $6j$ tensors $\widehat S_A,\ldots,\widehat S_E$,
+
+$$
+\{15j\}=(-1)^\Lambda\sum_x d_x\prod_{\sigma=A}^E\widehat S_\sigma,
+\qquad
+\Lambda=i_1+\sum_{a=2}^5(k_a+j_{1a})+\sum_{ab\in\mathcal E}\ell_{ab}.
+$$
+
+Section 6 distributes the sign among the five tensors. One consistent
+grouping of weights is
+
+$$
+\begin{aligned}
+\prod_{\sigma=A}^E S_\sigma
+&=(-1)^\Lambda d_x\sqrt{d_{i_1}}\prod_{\sigma=A}^E\widehat S_\sigma,\\
+B_a&=\sqrt{d_{i_a}}\,d_{k_a} B_4^\gamma
+=\sqrt{d_{k_a}}\,\widehat B_{i_a k_a},\qquad a=2,\ldots,5.
+\end{aligned}
+$$
+
+Here $\widehat B_{ik}=\sqrt{d_i d_k}\,B_4^\gamma$ is the stored booster
+coefficient. The implementation may move a factor between tensors that
+share its index. The product counts each weight once. With boundary spins
+suppressed, the contraction becomes
+
+$$
+A_{\boldsymbol i}(\Delta\ell)=
+\sum_{\boldsymbol\ell\in\mathcal L_{\Delta\ell}}\sum_{\boldsymbol k,x}
+S_A S_B S_C S_D S_E\,B_2 B_3 B_4 B_5.
+$$
+
+The [contraction chapter](contractions.md#network-and-notation) lists every
+index and the five bare symbols. The figure labels the node boosters
+$B^{(a)}=B_a$. In particular $B_4$ is the tensor at tetrahedron 4, while
+$B_4^\gamma$ denotes the four-valent function at any tetrahedron.
 
 <figure id="vertex-network-figure" class="theory-figure" markdown="1">
 
@@ -136,26 +164,23 @@ $B^{(a)}$ identifies the tetrahedron; each is a four-valent $B_4$ function. The 
 
 <figcaption markdown="1">
 **Figure 2. The full rank-five tensor network.** Green nodes are the weighted
-6j tensors $S_A,\ldots,S_E$; blue nodes are the boosters
+6j tensors $S_A,\ldots,S_E$. Blue nodes are the boosters
 $B^{(2)},\ldots,B^{(5)}$. Filled labeled junctions represent shared indices.
 Line crossings without a junction do not connect. The dashed legs carry
-the five open boundary intertwiners: in particular, $i_1$ joins $S_A$,
+the five open boundary intertwiners. In particular, $i_1$ joins $S_A$,
 $S_E$, and the output leg, and is not summed in the full tensor. All other
-labeled indices are summed over their allowed ranges. Rendered from TikZ tensor-network drawing, with tensor names matched to the
-equation above.
+labeled indices are summed over their allowed ranges.
 </figcaption>
 
 </figure>
 
-An index shared by more than two tensors forms a hyperedge. Here $x$ occurs in all five $S$ tensors; $\ell_{25}$, $\ell_{24}$, and $\ell_{35}$ each occur in four tensors. The indices $k_2,\ldots,k_5$ and $\ell_{23},\ell_{34},\ell_{45}$ each occur in three. Slicing $x$ and choosing contractions that retain the other shared indices until their final use are central to the computation. The five $i_a$ remain boundary indices of the full tensor.
-
-The [contraction chapter](contractions.md) specifies the five bare 6j arrangements and how the weighted tensors enter the computational tree. Dimension factors already stored in these tensors must not be inserted a second time.
+An index shared by more than two tensors forms a hyperedge. Here $x$ occurs in all five $S$ tensors. $\ell_{25}$, $\ell_{24}$, and $\ell_{35}$ each occur in four tensors. The indices $k_2,\ldots,k_5$ and $\ell_{23},\ell_{34},\ell_{45}$ each occur in three. Slicing $x$ and choosing contractions that retain the other shared indices until their final use are central to the computation. The five $i_a$ remain boundary indices of the full tensor.
 
 ## Supports and exact structural pruning
 
-A 6j symbol imposes four triangle conditions. The code intersects their intervals and parity restrictions to construct supports: channel lists, allowed ranges, and offsets for blocks that may contribute. The same supports restrict booster outputs and subsequent contractions.
+A 6j symbol imposes four triangle conditions. The code intersects their intervals and parity restrictions to construct channel lists, allowed ranges and offsets for blocks that may contribute. These describe the support of each tensor. The same supports restrict booster outputs and subsequent contractions.
 
-Supported tensors are locally dense arrays associated with these admissible blocks. They avoid much of the empty space of a single tensor covering the full Cartesian index range. This differs from generic sparse-matrix storage: the numerical kernels still operate on regular local panels suitable for cache reuse and BLAS.
+Supported tensors are locally dense arrays associated with these admissible blocks. They avoid much of the empty space of a single tensor covering the full Cartesian index range. The numerical kernels operate on regular local panels suitable for cache reuse and BLAS.
 
 Triangle pruning removes contributions that are identically zero. It does not discard a nonzero value merely because it is small, nor does it guarantee that every stored value is nonzero. Admissible 6j symbols can vanish through cancellation, and some local rectangular blocks include entries that are not used.
 
@@ -163,44 +188,53 @@ Normalized Wigner recurrences produce complete symbol sequences. The Luscombe–
 
 ## Fixed, full, and coherent amplitudes
 
-Fixing all five $i_a$ leaves a real scalar. Retaining every admissible combination produces a real rank-five tensor. Reflection-compatible data allow compact storage; otherwise the output remains rectangular. The representation changes storage and work, not the logical five-index amplitude.
+`compute_amplitude` fixes all five $i_a$ and returns a real FP64 scalar.
+`compute_full_tensor` leaves all five indices open. Reflection-compatible
+data allow compact storage of the logical rank-five tensor. Other inputs
+use rectangular storage.
 
-For coherent boundary data, each tetrahedron $a$ carries four normals. Write its ordered spin–normal pairs as $(j_f, \vec{n}_f)$, $f=1,\ldots,4$, using the pairings above. The usual all-outgoing definition in [Donà, Fanizza, Sarno, and Speziale, Eqs. (9)–(10)](https://arxiv.org/abs/1903.12624), expressed in the library's orthonormal intertwiner basis, is
-
-$$
-C^{(a)}_i
-=\sqrt{2i+1}\sum_{m_1,\ldots,m_4}
-\begin{pmatrix}
-j_1&j_2&j_3&j_4\\
-m_1&m_2&m_3&m_4
-\end{pmatrix}^{(i)}
-\prod_{f=1}^{4}D^{(j_f)}_{m_fj_f}(\vec{n}_f).
-$$
-
-Here the four-legged Wigner symbol couples the first pair of spins to the second through $i$, and the coherent-state Wigner matrix uses the section
+For coherent boundary data, each tetrahedron carries four ordered
+spin–normal pairs $(s_t,\boldsymbol n_t)$. Following the outgoing convention
+of [Donà, Fanizza, Sarno, and Speziale, Eqs. (9)–(10)](https://arxiv.org/abs/1903.12624),
+the coefficient in the orthonormal intertwiner basis is
 
 $$
-D^{(j)}(\vec{n}(\theta,\phi))
-=e^{-i\phi J_z}e^{-i\theta J_y}e^{i\phi J_z}.
+C(i;\boldsymbol s,\boldsymbol n)=
+\sqrt{d_i}\sum_{\boldsymbol m}\iota_i(\boldsymbol s,\boldsymbol m)
+\prod_{t=1}^4D^{(s_t)}_{m_t s_t}\bigl(u(\boldsymbol n_t)\bigr).
 $$
 
-Here $J_y$ and $J_z$ are the spin-$j$ SU(2) generators.
+Here $\iota_i$ is the real four-legged Wigner symbol. The factor
+$\sqrt{d_i}$ normalizes the basis. The projected coherent state keeps its
+original norm. The section for angles $(\theta,\phi)$ uses the rotation
+$e^{-\mathrm i\phi J_z}e^{-\mathrm i\theta J_y}e^{\mathrm i\phi J_z}$,
+where $J_y,J_z$ are spin generators. The
+[coherent-state chapter](coherent-states.md#the-coefficient-being-evaluated)
+expands the symbol into two $3j$ factors and gives the spinor calculation.
 
-With the same leg order, outgoing convention, and spinor phases, the relation to the paper's coefficient is $C^{(a)}_i=\sqrt{2i+1}\,c_i$. This factor normalizes the intertwiner basis; it does not normalize the projected coherent state. The library uses the supplied normals directly, without inserting antipodal maps or conjugations. The [coherent-state chapter](coherent-states.md#the-coefficient-being-evaluated) expands the four-legged symbol into two 3j symbols and explains its evaluation from spinors.
-
-The five resulting vectors $C^{(1)},\ldots,C^{(5)}$, called `C1`, …, `C5`, give
+Write $C_a(i_a)$ for the resulting coefficient at tetrahedron $a$.
+`compute_coherent_amplitude` accepts either the twenty oriented normals
+or five coefficient vectors. The complex FP64 amplitude is the multilinear sum
 
 $$
-\mathcal A_C=\sum_{i_1,\ldots,i_5}
-A_{i_1\ldots i_5}\prod_{a=1}^{5}C^{(a)}_{i_a}.
+A_{\mathrm{coh}}(\Delta\ell)=
+\sum_{i_1,\ldots,i_5}A_{\boldsymbol i}(\Delta\ell)\prod_{a=1}^{5}C_a(i_a).
 $$
 
-This is a bilinear coefficient convention: no additional complex conjugation is inserted. The vectors are projections into the invariant subspace, and are not automatically normalized to unit norm.
-
-Absorbing $C^{(2)},\ldots,C^{(5)}$ into their boosters eliminates four output legs before the large contraction. The remaining $C^{(1)}$ is associated with two 6j factors because its tetrahedron has no booster. The CPU and GPU handle that remaining sum at different points in their contraction trees.
+The contraction uses the coefficients directly without conjugation.
+Absorbing $C_2,\ldots,C_5$ into the boosters eliminates four boundary
+indices. The remaining $C_1$ meets both $S_A$ and $S_E$, so the two tensors
+must use the same $i_1$.
 
 ## Approximation and numerical error
 
-The returned amplitude is $A(\Delta\ell)$, without extrapolation to infinite cutoff. Shell truncation, fixed quadrature, finite-precision recurrence, and contraction summation contribute different numerical errors. Coherent C1 coefficient pruning, when enabled, adds a separate approximation. Its threshold is not a certified relative error on the final amplitude.
+The library returns the amplitude at the requested $\Delta\ell$ without
+extrapolation. To study the virtual-spin truncation, compare results at
+increasing $\Delta\ell$ with fixed boundary data. At each truncation the
+adapted Gaussian quadrature, FP64 recurrences and summation introduce
+separate numerical errors. The [optional pruning of the first vector](coherent-states.md#optional-truncation-of-the-c1-support)
+adds a further approximation. Setting `coherent_amplitude.pruning_ratio`
+to zero keeps every nonzero coefficient.
 
-CPU/GPU agreement checks shared inputs and conventions across implementations. It does not independently establish cutoff or quadrature convergence. The bounded-sum formulation and the exact support rules should be distinguished from the numerical approximations used to evaluate their surviving terms.
+CPU/GPU agreement checks the implementations on shared inputs. Assess
+quadrature accuracy and truncation convergence independently.

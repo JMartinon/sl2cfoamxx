@@ -4,9 +4,9 @@
 # Regression testing
 
 Regression tests check that established scientific results, API behavior, and
-installed packages continue to work after a change. The suite keeps **one
-test file per language** in [`tests/`](../tests); tests remain disabled
-in ordinary builds unless `BUILD_TESTING=ON` is requested.
+installed packages continue to work after a change. The [test suite](../tests) covers each
+public API and four private numerical components. Configure with
+`BUILD_TESTING=ON` to enable it.
 
 ## What happens when you change the code?
 
@@ -21,7 +21,7 @@ The shared [scope selector](../.github/ci_scope.py) applies these rules:
 
 | Changed files | Hosted CPU suite | Workstation suite on `main` |
 |---|---|---|
-| `docs/`, `.documentation/`, Markdown, or recognized metadata | Not required | Not required |
+| `docs/`, `.documentation/`, `.paper/`, Markdown, or recognized metadata | Not required | Not required |
 | Explicitly recognized CPU algorithms or CPU consumers | Run | Not required |
 | CUDA kernels, recognized GPU-only adapters, or Mathematica implementation/tests | Not required | Run |
 | Shared Wigner/booster code, public headers, CMake, shared API wrappers, or unclassified paths | Run | Run |
@@ -87,6 +87,11 @@ selected or the workflow is started manually.
 | macOS 15 | Homebrew GCC, Accelerate, Python 3.13/NumPy, Julia 1.10; the same CPU workflows |
 | Installed consumer, on each platform | Fresh production build with tests OFF, installation, independent compilation and execution of the two existing C++ examples |
 | Linux Debug configuration | Separate CPU build and C++ workflow with assertions enabled; catches code excluded from Release builds by `NDEBUG` |
+
+Numerical tests independently exercise the [closed seed](../tests/test_closed_seed.cpp),
+[recurrence](../tests/test_booster_recurrence.cpp), [quadrature construction](../tests/test_gaussian_constructor.cpp)
+and [booster blocks](../tests/test_b4_blocks.cpp). The [paper reproduction](../.paper/README.md)
+runs with `--data-only` in the Documentation workflow. A full PDF build also needs TeX.
 
 The C++ workflow includes independent reference values and comparisons among
 fixed, coherent, and full-tensor calculations; it also covers input validation,
@@ -200,7 +205,7 @@ requires separate measurements on the target hardware.
 ## Adding a regression
 
 When a bug is reproduced, add its smallest meaningful case to the relevant
-one of the four existing test files. Preserve the failing input and a
+API or numerical test file. Preserve the failing input and a
 reference that can detect the original error: an independently established
 value, a distinct fixed/coherent/tensor route, or a mathematical identity.
 Check tolerances against numerical scale and cancellation; do not loosen a

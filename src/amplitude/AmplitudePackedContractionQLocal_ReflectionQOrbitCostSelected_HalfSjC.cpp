@@ -11,8 +11,8 @@ double contract_qlocal_streamed_slice_reflection_qorbit_cost_selected_half_sjC(
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* B4PACK_RESTRICT T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* B4PACK_RESTRICT T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* B4PACK_RESTRICT T2_values,
     std::size_t ix,
     PackedContractionOptions opt,
     PackedQLocalContractionStats* stats)
@@ -27,7 +27,7 @@ double contract_qlocal_streamed_slice_reflection_qorbit_cost_selected_half_sjC(
 
     assert(ix < support.channels.xvals.size());
     assert(T1_values != nullptr);
-    assert(T3_values != nullptr);
+    assert(T2_values != nullptr);
     assert(L24 == L35);
 
     const std::size_t nq_rep = (L24 * (L24 + 1) / 2) * L34;
@@ -74,7 +74,6 @@ double contract_qlocal_streamed_slice_reflection_qorbit_cost_selected_half_sjC(
 
                     std::size_t use_il24 = il24;
                     std::size_t use_il35 = il35;
-                    std::size_t use_C_block = C_block;
                     const Range2D* use_rC = &support.sjC.blocks[C_block];
 
                     // If both logical members physically own storage, preserve
@@ -92,8 +91,7 @@ double contract_qlocal_streamed_slice_reflection_qorbit_cost_selected_half_sjC(
                             const bool use_reflected = qlocal_cost_select_reflected_partner(
                                 support,
                                 T1_support,
-                                T3_support,
-                                ix,
+                                T2_support,
                                 il24,
                                 il34,
                                 il35,
@@ -104,7 +102,6 @@ double contract_qlocal_streamed_slice_reflection_qorbit_cost_selected_half_sjC(
                             if (use_reflected) {
                                 use_il24 = il35;
                                 use_il35 = il24;
-                                use_C_block = C_block_reflected;
                                 use_rC = &support.sjC.blocks[C_block_reflected];
                             }
                         }
@@ -114,18 +111,15 @@ double contract_qlocal_streamed_slice_reflection_qorbit_cost_selected_half_sjC(
                         continue;
                     }
 
-                    (void)use_C_block;
-
                     const double orbit_weight = diagonal ? 1.0 : 2.0;
-                    const double q_value = contract_q_block_streamed_adaptive(
+                    const double z = contract_q_block_streamed_adaptive(
                         support,
                         sj,
                         B,
                         T1_support,
                         T1_values,
-                        T3_support,
-                        T3_values,
-                        ix,
+                        T2_support,
+                        T2_values,
                         use_il24,
                         il34,
                         use_il35,
@@ -134,7 +128,7 @@ double contract_qlocal_streamed_slice_reflection_qorbit_cost_selected_half_sjC(
                         stats ? &local_counters : nullptr
                     );
 
-                    slice_total += orbit_weight * q_value;
+                    slice_total += orbit_weight * z;
                 }
             }
         }
@@ -182,15 +176,15 @@ double contract_packed_amplitude_planAB_qlocal_reflection_qorbit_cost_selected_h
     double amplitude = 0.0;
 
     for (std::size_t ix = 0; ix < X; ++ix) {
-        if (order == WingExecutionOrder::LeftThenRight) {
+        if (order == WingExecutionOrder::T2ThenT1) {
             auto t0 = clock::now();
-            build_T3_support_qlocal_slice_into(support, ix, sws.T3, opt);
-            if (stats) stats->time_T3_support += qlocal_seconds_since(t0);
+            build_T2_support_qlocal_slice_into(support, ix, sws.T2, opt);
+            if (stats) stats->time_T2_support += qlocal_seconds_since(t0);
 
-            vws.T3.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T3.packed_values)));
+            vws.T2.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T2.packed_values)));
             t0 = clock::now();
-            fill_T3_values_packed_slice(support, sj, B, sws.T3, ix, vws.T3.ptr(), opt);
-            if (stats) stats->time_T3_values += qlocal_seconds_since(t0);
+            fill_T2_values_packed_slice(support, sj, B, sws.T2, ix, vws.T2.ptr(), opt);
+            if (stats) stats->time_T2_values += qlocal_seconds_since(t0);
 
             t0 = clock::now();
             build_T1_support_qlocal_slice_into(support, ix, sws.T1, opt);
@@ -211,18 +205,18 @@ double contract_packed_amplitude_planAB_qlocal_reflection_qorbit_cost_selected_h
             if (stats) stats->time_T1_values += qlocal_seconds_since(t0);
 
             t0 = clock::now();
-            build_T3_support_qlocal_slice_into(support, ix, sws.T3, opt);
-            if (stats) stats->time_T3_support += qlocal_seconds_since(t0);
+            build_T2_support_qlocal_slice_into(support, ix, sws.T2, opt);
+            if (stats) stats->time_T2_support += qlocal_seconds_since(t0);
 
-            vws.T3.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T3.packed_values)));
+            vws.T2.ensure(std::max<std::size_t>(1, static_cast<std::size_t>(sws.T2.packed_values)));
             t0 = clock::now();
-            fill_T3_values_packed_slice(support, sj, B, sws.T3, ix, vws.T3.ptr(), opt);
-            if (stats) stats->time_T3_values += qlocal_seconds_since(t0);
+            fill_T2_values_packed_slice(support, sj, B, sws.T2, ix, vws.T2.ptr(), opt);
+            if (stats) stats->time_T2_values += qlocal_seconds_since(t0);
         }
 
         if (stats != nullptr) {
             stats->T1_values_total += sws.T1.packed_values;
-            stats->T3_values_total += sws.T3.packed_values;
+            stats->T2_values_total += sws.T2.packed_values;
         }
 
         auto tq = clock::now();
@@ -232,8 +226,8 @@ double contract_packed_amplitude_planAB_qlocal_reflection_qorbit_cost_selected_h
             B,
             sws.T1,
             vws.T1.ptr(),
-            sws.T3,
-            vws.T3.ptr(),
+            sws.T2,
+            vws.T2.ptr(),
             ix,
             opt,
             stats

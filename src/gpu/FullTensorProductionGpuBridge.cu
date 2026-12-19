@@ -98,8 +98,8 @@ namespace {
             output.download_seconds, device.download_seconds);
         output.t1_seconds = std::max(
             output.t1_seconds, device.profile.t1_seconds);
-        output.t3_seconds = std::max(
-            output.t3_seconds, device.profile.t3_seconds);
+        output.t2_seconds = std::max(
+            output.t2_seconds, device.profile.t2_seconds);
         output.left_producer_seconds = std::max(
             output.left_producer_seconds,
             device.profile.left_producer_seconds);

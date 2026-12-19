@@ -61,10 +61,19 @@ Pietro Donà, Marco Fanizza, Giorgio Sarno, and Simone Speziale, **Numerical stu
 
 The geometric and numerical context for coherent boundary amplitudes. The [coherent-state chapter](coherent-states.md) specifies the coefficient algorithm and conventions of this implementation.
 
-## Working notes
+## Quadrature and tridiagonal eigenvalues
 
-Jeremy Martinon, **On the 4-valent booster function in LQG**, working note dated August 4, 2026. Section 3.2.1, Eq. (48), gives the minimal seed used as the starting point of booster evaluation. The supplied `B4_review.pdf` informed this documentation; no public publication identifier was supplied.
+The [NIST Digital Library of Mathematical Functions, §3.5](https://dlmf.nist.gov/3.5)
+describes Gauss quadrature and exactness for polynomial integrands.
+The tridiagonal eigensolver for the [booster rule](boosters.md#constructing-and-applying-the-rule)
+is a C++ adaptation of [LAPACK DSTERF](https://netlib.org/lapack/double/dsterf.f)
+under the [LAPACK redistribution terms](https://netlib.org/lapack/LICENSE.txt).
 
-The [contraction chapter](contractions.md) describes the contraction design from the current source, including the differences between the CPU and GPU treatments of C1 and supported full-tensor storage.
+## Numerical applications
 
-The supplied working-note PDFs are reference material and are not redistributed as part of this site. Software citation metadata is maintained in the repository's `CITATION.cff`.
+The [paper archive](reproducibility.md) includes phase conventions, numerical
+amplitudes and the statistical calculations used for the two applications.
+The self-energy calculation builds on the [numerical analysis of the self-energy](https://arxiv.org/abs/2112.08528)
+and [Monte Carlo sampling of spin-foam amplitudes](https://arxiv.org/abs/2112.14781).
+
+Software citation metadata is maintained in [CITATION.cff](https://github.com/JMartinon/sl2cfoamxx/blob/main/CITATION.cff).

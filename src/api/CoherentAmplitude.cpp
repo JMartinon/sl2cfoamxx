@@ -487,7 +487,7 @@ std::complex<double> compute_coherent_amplitude_impl(
                 b4support::contract_packed_amplitude_coherent_C1_shared_auto(
                     spins, static_cast<int>(Dl), spins_array, boosters,
                     C1.doubled_iotas, C1.coefficients, options,
-                    b4support::WingExecutionOrder::LeftThenRight,
+                    b4support::WingExecutionOrder::T2ThenT1,
                     contraction_options, nullptr);
             contraction_seconds = seconds_since(contraction_start);
             sj_tensor_seconds = result.sj_fill_seconds;

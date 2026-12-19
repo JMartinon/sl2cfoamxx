@@ -23,15 +23,9 @@ namespace b4support {
 // General packed scalar-amplitude contraction
 // ============================================================================
 //
-// This header is meant to be the safe front door:
-//
-//   * reflection-compatible data uses the existing fastest q-orbit backend;
-//   * arbitrary valid data uses a general q-local streamed backend;
-//   * half-stored sjC is supported by a half-aware sjC reader, so reflected
-//     logical sjC blocks do not require physical payload.
-//
-// In other words: no more asking a reflection backend to process non-reflection
-// data and then acting surprised when C++ throws a chair through the window.
+// Reflection-compatible inputs can share the scalar z between paired q
+// blocks. All inputs can share sjC storage through the signed transpose.
+// The general kernel streams L and R rows and projects the smaller panel.
 // ============================================================================
 
 inline bool amplitude_general_reflection_qorbit_compatible(
@@ -81,7 +75,7 @@ struct AmplitudeGeneralThreadWorkspace {
     }
 };
 
-Range1D amplitude_general_build_T2_row(
+Range1D amplitude_general_build_L_row(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
@@ -92,11 +86,11 @@ Range1D amplitude_general_build_T2_row(
     std::size_t il35,
     double* row);
 
-Range1D amplitude_general_build_T4_row(
+Range1D amplitude_general_build_R_row(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeBoosters& B,
-    const RangeBlockSupport1D& T3_support,
-    const double* T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* T2_values,
     std::size_t ik3,
     std::size_t il24,
     std::size_t il34,
@@ -115,8 +109,8 @@ double amplitude_general_contract_q_block_half_sjC(
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* T2_values,
     std::size_t ix,
     std::size_t il24,
     std::size_t il34,
@@ -130,8 +124,8 @@ double amplitude_general_contract_slice_half_sjC(
     const PackedAmplitudeBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const double* T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const double* T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const double* T2_values,
     std::size_t ix,
     PackedContractionOptions opt = {},
     PackedQLocalContractionStats* stats = nullptr);

@@ -1,0 +1,37 @@
+\begin{tikzpicture}
+\pgfplotstableread{data/benchmark-cancellation.dat}\selectedcases
+\begin{groupplot}[
+ benchmark axis,group style={group size=2 by 1,horizontal sep=.105\textwidth},
+ width=.394\textwidth,height=5.05cm,ymode=log,
+ legend style={at={(0.5,-.235)},anchor=north,draw=none,
+               font=\scriptsize,/tikz/every even column/.append style={column sep=4pt}},
+ legend columns=-1,legend image post style={scale=1.15}]
+\nextgroupplot[
+ title={(a) Relative error and cancellation},xmode=log,
+ xlabel={Cancellation factor $\kappa_{\Dl}$},ylabel={Relative error},
+ xmin=.7,xmax=2e11,ymin=1e-16,ymax=1e-2,
+ xtick={1,1e2,1e4,1e6,1e8,1e10},
+ ytick={1e-16,1e-14,1e-12,1e-10,1e-8,1e-6,1e-4,1e-2}]
+\addplot[bench cpu,mark size=.82pt] table[x=condition,y=relative] {data/benchmark-accuracy.dat};
+\addlegendentry{664 evaluations}
+\addplot[bench gpu,mark size=1.65pt] table[x=condition,y=relative] {\selectedcases};
+\addlegendentry{Selected at $\Dl$}
+\addplot[only marks,mark=square,mark size=1.45pt,black] table[x=nextcondition,y=nextrelative] {\selectedcases};
+\addlegendentry{Same at $\Dl+1$}
+\nextgroupplot[
+ title={(b) Effect of the next shell},
+ xlabel={Selected cases in order of increasing $\kappa_{\Dl}$},
+ xmin=.4,xmax=16.6,xtick={1,...,16},xmajorgrids=false,
+ ymin=1e-12,ymax=1e10,ytick={1e-12,1e-8,1e-4,1,1e4,1e8}]
+\pgfplotsinvokeforeach{0,...,15}{
+ \pgfplotstablegetelem{#1}{rank}\of\selectedcases\let\caseindex\pgfplotsretval
+ \pgfplotstablegetelem{#1}{relative}\of\selectedcases\let\lowvalue\pgfplotsretval
+ \pgfplotstablegetelem{#1}{shell}\of\selectedcases\let\highvalue\pgfplotsretval
+ \addplot[black!45,thin,forget plot] coordinates {(\caseindex,\lowvalue) (\caseindex,\highvalue)};
+}
+\addplot[bench gpu,mark size=1.65pt] table[x=rank,y=relative] {\selectedcases};
+\addlegendentry{Numerical error $E_{\Dl}/|R_{\Dl}|$}
+\addplot[only marks,mark=*,black,mark size=1.25pt] table[x=rank,y=shell] {\selectedcases};
+\addlegendentry{Shell $|R_{\Dl+1}-R_{\Dl}|/|R_{\Dl}|$}
+\end{groupplot}
+\end{tikzpicture}

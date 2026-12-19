@@ -155,34 +155,6 @@ inline std::vector<int> get_valid_k_tight(
     return res;
 }
 
-inline void mark_x_interval(
-                            std::vector<uint8_t>& mask,
-                            int x_min,
-                            int x_max,
-                            int parity)
-{
-    if (mask.empty()) return;
-    
-    const int max_valid_x =
-    static_cast<int>(mask.size()) - 1;
-    
-    if (x_max < 0 || x_min > max_valid_x) {
-        return;
-    }
-    
-    x_min = std::max(x_min, 0);
-    x_max = std::min(x_max, max_valid_x);
-    
-    if ((x_min & 1) != parity) {
-        ++x_min;
-    }
-    
-    for (int x = x_min; x <= x_max; x += 2) {
-        mask[static_cast<std::size_t>(x)] = 1;
-    }
-}
-
-
 inline bool exists_value_in_sorted_interval_parity(
                                                    const std::vector<int>& vals,
                                                    int lo,

@@ -148,10 +148,9 @@ static __global__ void support_q_slab_build_z_descriptors_kernel(
     }
 }
 
-// Support-aware fused X5/final microkernel. It keeps the measured T8 warp
-// organization, but intersects all exact sjC/sjB/B4/B5 triangle masks before
-// entering the inner p loop. Each CTA then deterministically reduces its
-// complete 32xT8 tile and emits one scalar partial instead of up to 256 values.
+// Fused W_x tail. Intersect the sjC, sjB, B4 and B5 triangle masks before
+// entering the inner p loop. Each CTA reduces its 32 x 8 tile and emits one
+// complex partial for the current l24 and tile of l34 values.
 static __global__ void support_q_slab_tail_partials_kernel(
     const double* __restrict__ X4re,
     const double* __restrict__ X4im,

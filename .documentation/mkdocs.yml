@@ -68,4 +68,5 @@ nav:
   - Coherent states: coherent-states.md
   - Contraction algorithms: contractions.md
   - Execution and memory: execution.md
+  - Reproducing the paper: reproducibility.md
   - References: references.md

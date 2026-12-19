@@ -48,11 +48,12 @@
 #endif
 
 
-// L25-stacked full-tensor contraction with phase/work profiling:
-//
-//   A += sum_l25 T4(l25)^T * sjC * T2(l25)
-//
-// batched over l25 with detailed phase counters.
+// Section 6, full tensor. For fixed (i1,x), the fused k5 and k2
+// reductions produce T1 and T2. Each q = (l24,l34,l35) selects C = sjC.
+// Multiplying T1 by B4 and summing l45 gives L with beta = (i4,i5).
+// Multiplying T2 by B3 and summing l23 gives R with alpha = (i2,i3).
+// Stacking matching (q,l25,k4) rows accumulates the contributions
+// Z = sum_l25 D_R^T L, with D_R = C^T R, directly into A(i1).
 
 #ifndef B4FULL_RESTRICT
 #  if defined(__GNUC__) || defined(__clang__)
@@ -102,8 +103,8 @@ struct FullTensorScalarPhaseProfile {
 struct FullTensorScalarSupportProfile {
     std::uint64_t q_blocks_seen = 0;
     std::uint64_t q_blocks_nonempty_sjC = 0;
-    std::uint64_t q_blocks_with_T2 = 0;
-    std::uint64_t q_blocks_with_T4 = 0;
+    std::uint64_t q_blocks_with_L = 0;
+    std::uint64_t q_blocks_with_R = 0;
     std::uint64_t q_blocks_accumulated = 0;
 
     std::uint64_t sum_nk3 = 0;
@@ -113,21 +114,21 @@ struct FullTensorScalarSupportProfile {
 
     std::uint64_t T1_seed_values_total = 0;
     std::uint64_t T1_seed_values_nnz = 0;
-    std::uint64_t T3_seed_values_total = 0;
-    std::uint64_t T3_seed_values_nnz = 0;
+    std::uint64_t T2_seed_values_total = 0;
+    std::uint64_t T2_seed_values_nnz = 0;
 
-    std::uint64_t T2_values_total = 0;
-    std::uint64_t T2_values_nnz = 0;
-    std::uint64_t T4_values_total = 0;
-    std::uint64_t T4_values_nnz = 0;
-    std::uint64_t CT2_values_total = 0;
-    std::uint64_t CT2_values_nnz = 0;
+    std::uint64_t L_values_total = 0;
+    std::uint64_t L_values_nnz = 0;
+    std::uint64_t R_values_total = 0;
+    std::uint64_t R_values_nnz = 0;
+    std::uint64_t D_R_values_total = 0;
+    std::uint64_t D_R_values_nnz = 0;
 
     std::uint64_t T1_triple_terms = 0;
-    std::uint64_t T3_triple_terms = 0;
-    std::uint64_t T2_dot_terms = 0;
-    std::uint64_t T4_dot_terms = 0;
-    std::uint64_t CT2_rank1_updates = 0;
+    std::uint64_t T2_triple_terms = 0;
+    std::uint64_t L_dot_terms = 0;
+    std::uint64_t R_dot_terms = 0;
+    std::uint64_t D_R_rank1_updates = 0;
     std::uint64_t final_dot_terms = 0;
 
     void add(const FullTensorScalarSupportProfile& other) noexcept;
@@ -136,14 +137,14 @@ struct FullTensorScalarSupportProfile {
 struct FullTensorPackedContractionL25ScalarProfile {
     FullTensorScalarPhaseProfile zero_output     {"zero_output"};
     FullTensorScalarPhaseProfile T1_seed         {"T1_seed"};
-    FullTensorScalarPhaseProfile T3_seed         {"T3_seed"};
-    FullTensorScalarPhaseProfile T2_zero         {"T2_zero"};
-    FullTensorScalarPhaseProfile T2_stack        {"T2_stack"};
-    FullTensorScalarPhaseProfile T4_zero         {"T4_zero"};
-    FullTensorScalarPhaseProfile T4_stack        {"T4_stack"};
-    FullTensorScalarPhaseProfile CT2_zero        {"CT2_zero"};
+    FullTensorScalarPhaseProfile T2_seed         {"T2_seed"};
+    FullTensorScalarPhaseProfile L_zero         {"L_zero"};
+    FullTensorScalarPhaseProfile L_stack        {"L_stack"};
+    FullTensorScalarPhaseProfile R_zero         {"R_zero"};
+    FullTensorScalarPhaseProfile R_stack        {"R_stack"};
+    FullTensorScalarPhaseProfile D_R_zero        {"D_R_zero"};
     FullTensorScalarPhaseProfile sjC_access      {"sjC_access"};
-    FullTensorScalarPhaseProfile CT2_scalar      {"CT2_scalar"};
+    FullTensorScalarPhaseProfile D_R_stack      {"D_R_stack"};
     FullTensorScalarPhaseProfile final_scalar    {"final_scalar"};
     FullTensorScalarPhaseProfile total_wall      {"total_wall"};
 
@@ -182,15 +183,15 @@ struct FullTensorPackedContractionL25ScalarOptions {
     // information needed before designing the sparse backend.
     bool count_seed_nnz = true;
     bool count_stack_nnz = true;
-    bool count_CT2_nnz = true;
+    bool count_D_R_nnz = true;
 
     // Large dense support rectangles are better delegated to the vendor BLAS
     // than to the small-support microkernel.  Tiny matrices stay on the latter
     // to avoid call overhead.  The linked CBLAS implementation may be
     // Accelerate, OpenBLAS, BLIS, or MKL on production systems.
-    bool use_vendor_blas_CT2 = true;
-    std::uint64_t vendor_blas_CT2_min_flops = 131072;
-    // The rectangular final update is exactly A(M,N) += L(P,M)^T * R(P,N)
+    bool use_vendor_blas_D_R = true;
+    std::uint64_t vendor_blas_D_R_min_flops = 131072;
+    // The rectangular final update is A(M,N) += D_R(P,M)^T * L(P,N)
     // in column-major storage.  Vendor DGEMM wins decisively for sufficiently
     // large panels, while the local 4x4 kernel avoids BLAS dispatch/packing
     // overhead for small or very skinny shapes.  These conservative defaults
@@ -283,21 +284,21 @@ B4FULL_FORCE_INLINE double full_scalar_profile_triple_dot_intersection(
 
 struct FullTensorPackedContractionL25ScalarWorkspace {
     std::vector<double> T1_cache;
-    std::vector<double> T3_cache;
-    std::vector<double> T2_stack;
-    std::vector<double> T4_stack;
+    std::vector<double> T2_cache;
+    std::vector<double> L_stack;
+    std::vector<double> R_stack;
     std::vector<double> C_block; // Materialized logical sjC block when stored transposed.
 
     // Scratch for the reassociated triangular backend.
-    // T2_B4_panel stores B4(ii4,l45) as [il45*I4 + ii4].
-    // T4_B3_panel stores B3(ii3,l23) as [il23*I3 + ii3].
-    // T4_T3_col stores one temporary T3 column over i2.
-    // D4_stack stores D4(k4,l25,m) = sum_k3 C(k3,k4) T4(k3,l25,m)
+    // L_B4_panel stores B4(ii4,l45) as [il45*I4 + ii4].
+    // R_B3_panel stores B3(ii3,l23) as [il23*I3 + ii3].
+    // R_T2_col stores one temporary T2 column over i2.
+    // D_R_stack stores D_R(k4,l25,m) = sum_k3 C(k3,k4) R(k3,l25,m)
     // in row-major layout [(l25*nk4+jb)*M + m].
-    std::vector<double> T2_B4_panel;
-    std::vector<double> T4_B3_panel;
-    std::vector<double> T4_T3_col;
-    std::vector<double> D4_stack;
+    std::vector<double> L_B4_panel;
+    std::vector<double> R_B3_panel;
+    std::vector<double> R_T2_col;
+    std::vector<double> D_R_stack;
 
     void ensure_seed_caches(const FullTensorInputSupportPlan& support);
 
@@ -306,8 +307,8 @@ struct FullTensorPackedContractionL25ScalarWorkspace {
                        std::size_t L25,
                        std::size_t M,
                        std::size_t N) {
-        T2_stack.resize(nk4 * L25 * N);
-        T4_stack.resize(nk3 * L25 * M);
+        L_stack.resize(nk4 * L25 * N);
+        R_stack.resize(nk3 * L25 * M);
         C_block.resize(nk3 * nk4);
     }
 };
@@ -331,7 +332,7 @@ void build_full_T1_seed_panel_scalar_profiled(
     FullTensorPackedContractionL25ScalarProfile& profile,
     const FullTensorPackedContractionL25ScalarOptions& opt);
 
-void build_full_T3_seed_panel_scalar_profiled(
+void build_full_T2_seed_panel_scalar_profiled(
     const FullTensorInputSupportPlan& support,
     const PackedFullTensorSJTensors& sj,
     const PackedFullTensorBoosters& B,
@@ -355,7 +356,7 @@ void build_full_seed_caches_l25_scalar_profiled(
 
 // A whole (i1,x) slice is identically zero if either seed wing has no
 // structural support for every l25. Detecting that case costs O(L25), avoids
-// building zero seed/T2/T4 panels, and keeps CPU progress from assigning late
+// building zero seed/L/R panels, and keeps CPU progress from assigning late
 // work to the inexpensive edge slices which the scheduler deliberately leaves
 // until the tail.
 inline bool full_tensor_cpu_i1_x_has_seed_wings(
@@ -377,7 +378,7 @@ inline bool full_tensor_cpu_i1_x_has_seed_wings(
 }
 
 // ============================================================================
-// L25-stacked T2/T4 builders, restricted to sjC support rectangle
+// L25-stacked L/R builders, restricted to sjC support rectangle
 // ============================================================================
 
 void scatter_full_output_by_i1_to_canonical_scalar_profiled(
@@ -489,8 +490,8 @@ FullTensorReflectionOutputMap build_full_tensor_reflection_output_map(
 //
 //     A(i1,i2,i3,i4,i5) = A(i1,i5,i4,i3,i2)
 //
-// but stores only one representative per output orbit.  The branch tensors T2
-// and T4 are still built normally.  This is deliberate: branch-level reflection
+// but stores only one representative per output orbit.  The branch tensors L
+// and R are still built normally.  This is deliberate: branch-level reflection
 // was tested and is not valid in the current packed basis/convention.  The safe
 // win here is output storage, cache size, and avoiding the reflected-half fill
 // inside the fast by-i1 buffer.
@@ -539,10 +540,6 @@ struct FullTensorReflectionCompactOutputMap {
 
     double independent_fraction() const noexcept {
         return full_map.independent_fraction();
-    }
-
-    std::size_t compact_values_total(std::size_t I1) const noexcept {
-        return I1 * independent_entries();
     }
 };
 
@@ -659,10 +656,6 @@ public:
 
     bool enabled() const noexcept { return options_.enabled; }
 
-    std::uint64_t completed_work() const noexcept {
-        return done_.load(std::memory_order_relaxed);
-    }
-
     std::uint64_t update_granularity() const noexcept {
         return options_.update_granularity;
     }
@@ -672,32 +665,6 @@ public:
     void add(std::uint64_t n) noexcept {
         if (n != 0) {
             done_.fetch_add(n, std::memory_order_relaxed);
-        }
-    }
-
-    // A backend may display one work model while using a better-correlated
-    // completion model for ETA. Zero leaves ETA coupled to the visible
-    // completed/total counters.
-    void set_eta_total(std::uint64_t total_work) noexcept {
-        std::lock_guard render_lock(render_mutex_);
-        eta_total_work_.store(total_work, std::memory_order_relaxed);
-    }
-
-    void add_eta(std::uint64_t n) noexcept {
-        if (n != 0 &&
-            eta_total_work_.load(std::memory_order_relaxed) != 0) {
-            eta_done_.fetch_add(n, std::memory_order_relaxed);
-        }
-    }
-
-    // Render an immediate snapshot when a caller has an external update
-    // cadence. The ordinary backends rely on the monitor thread; this hook is
-    // also useful for deterministic diagnostics tests without wall-clock
-    // sleeps. Rendering remains serialized with the monitor.
-    void refresh() noexcept {
-        std::lock_guard lifecycle_lock(lifecycle_mutex_);
-        if (started_) {
-            print_update();
         }
     }
 
@@ -730,8 +697,6 @@ private:
     std::uint64_t total_work_;
     FullTensorReflectionCompactWeightedProgressOptions options_;
     std::atomic<std::uint64_t> done_;
-    std::atomic<std::uint64_t> eta_done_;
-    std::atomic<std::uint64_t> eta_total_work_{0};
     bool started_;
     bool interactive_;
     bool owns_interactive_line_;
@@ -886,10 +851,11 @@ inline std::size_t full_tensor_reflection_compact_q_weight_index(
 //
 //     upper(B) += upper(L_batch^T * Rperm_batch)
 //
-// with
+// Here L_batch and Rperm_batch name the physical GEMM operands. For a
+// direct update they hold the following rows, swapped for its reflection.
 //
-//     L_batch[p,m]     = T4_q(k3,l25,i2,i3)
-//     Rperm_batch[p,s] = CT2_q(k3,l25,i4,i5) with (i4,i5)=reverse(s)
+//     L_batch[p,m]     = D_R(k4,l25,i2,i3)
+//     Rperm_batch[p,s] = L(k4,l25,i4,i5) with (i4,i5)=reverse(s)
 //
 // Public output layout remains the existing compact representative layout:
 //
@@ -1108,16 +1074,12 @@ void flush_full_tensor_triangular_batched_lr(
 // ============================================================================
 // This backend uses the identity
 //
-//     T4^T * C * T2 = (C^T * T4)^T * T2
+//     R^T * C * L = (C^T * R)^T * L
 //
-// per q-block.  The goal is to let T2 and T4 be built in their natural
-// row-major panel layouts, then form D4 = C^T*T4 and feed (D4,T2) into the
-// same padded triangular final accumulator.  The old CT2 phase is replaced by
-// D4 construction; for compatibility with the existing profile object, the
-// printed CT2_zero/CT2_scalar phase names are changed to D4_zero/D4_stack in
-// the public reassociated driver.
+// for each q-block. Build L and R in row-major panels, form D_R = C^T R
+// and pack (D_R, L) into the triangular accumulator.
 
-bool build_full_T2_l25_stack_reassociated_profiled(
+bool build_full_L_l25_stack_reassociated_profiled(
     const FullTensorInputSupportPlan& support,
     const PackedFullTensorBoosters& B,
     const FullTensorPackedContractionL25ScalarWorkspace& seed_ws,
@@ -1126,11 +1088,11 @@ bool build_full_T2_l25_stack_reassociated_profiled(
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4FULL_RESTRICT T2_row,
+    double* B4FULL_RESTRICT L_row,
     FullTensorPackedContractionL25ScalarProfile& profile,
     const FullTensorPackedContractionL25ScalarOptions& opt);
 
-bool build_full_T4_l25_stack_reassociated_profiled(
+bool build_full_R_l25_stack_reassociated_profiled(
     const FullTensorInputSupportPlan& support,
     const PackedFullTensorBoosters& B,
     const FullTensorPackedContractionL25ScalarWorkspace& seed_ws,
@@ -1139,23 +1101,23 @@ bool build_full_T4_l25_stack_reassociated_profiled(
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4FULL_RESTRICT T4_row,
+    double* B4FULL_RESTRICT R_row,
     FullTensorPackedContractionL25ScalarProfile& profile,
     const FullTensorPackedContractionL25ScalarOptions& opt);
 
-void build_full_D4_l25_stack_reassociated_profiled(
+void build_full_D_R_l25_stack_reassociated_profiled(
     const Range2D& rC,
     const double* B4FULL_RESTRICT C_base,
-    const double* B4FULL_RESTRICT T4_row,
-    double* B4FULL_RESTRICT D4_row,
+    const double* B4FULL_RESTRICT R_row,
+    double* B4FULL_RESTRICT D_R_row,
     std::size_t L25,
     std::size_t M,
     FullTensorPackedContractionL25ScalarProfile& profile,
     const FullTensorPackedContractionL25ScalarOptions& opt);
 
 void append_q_block_to_full_tensor_triangular_batched_lr_reassociated(
-    const double* B4FULL_RESTRICT D4_row,
-    const double* B4FULL_RESTRICT T2_row,
+    const double* B4FULL_RESTRICT D_R_row,
+    const double* B4FULL_RESTRICT L_row,
     std::size_t K,
     std::size_t M,
     const FullTensorTriangularReverseColumnMap& reverse_map,
@@ -1166,16 +1128,16 @@ void append_q_block_to_full_tensor_triangular_batched_lr_reassociated(
 // A canonical reflection orbit contributes Z(m,s) + Z(s,m) to the public
 // formula-indexed upper triangle, where
 //
-//     Z = D4^T * T2_reflected_columns.
+//     Z = D_R^T * L_reflected_columns.
 //
-// Packing (D4,T2) followed by (T2,D4) lets the existing triangular final
+// Packing (D_R,L) followed by (L,D_R) lets the existing triangular final
 // kernel form both terms without materializing a dense MxM q result.  A
 // self-reflected q contributes only once, so both packed orientations receive
 // the same factor 1/2.  Unpaired logical fallback blocks retain the historical
 // single orientation exactly.
 void append_q_orbit_to_full_tensor_triangular_batched_lr_reassociated(
-    const double* B4FULL_RESTRICT D4_row,
-    const double* B4FULL_RESTRICT T2_row,
+    const double* B4FULL_RESTRICT D_R_row,
+    const double* B4FULL_RESTRICT L_row,
     std::size_t K,
     std::size_t M,
     const FullTensorTriangularReverseColumnMap& reverse_map,
@@ -1257,7 +1219,7 @@ build_full_tensor_cpu_q_orbit_triangular_batched_reassociated_q_weights(
 // This backend uses the same algebraic reassociation as the compact triangular
 // backend,
 //
-//     T4^T * C * T2 = (C^T * T4)^T * T2,
+//     R^T * C * L = (C^T * R)^T * L,
 //
 // but it does NOT use reflection symmetry.  It therefore accumulates the full
 // rectangular output panel A[(i2,i3),(i4,i5)] and is valid for generic spin
@@ -1271,8 +1233,9 @@ struct FullTensorReassociatedRectangularBatchedLRWorkspace {
     std::size_t N = 0;
     std::size_t M_pad = 0;
     std::size_t N_pad = 0;
-    std::vector<double> L; // column-major: L[p + p_cap*m]
-    std::vector<double> R; // column-major: R[p + p_cap*n]
+    // Physical GEMM operands, both column-major.
+    std::vector<double> L; // D_R[p + p_cap*m]
+    std::vector<double> R; // L[p + p_cap*n]
     bool use_vendor_blas = false;
     std::size_t vendor_blas_min_dimension = 0;
     std::uint64_t vendor_blas_min_flops = 0;
@@ -1325,8 +1288,8 @@ void flush_full_tensor_reassociated_rectangular_batched_lr(
     FullTensorPackedContractionL25ScalarProfile& profile);
 
 void append_q_block_to_full_tensor_reassociated_rectangular_batched_lr(
-    const double* B4FULL_RESTRICT D4_row,
-    const double* B4FULL_RESTRICT T2_row,
+    const double* B4FULL_RESTRICT D_R_row,
+    const double* B4FULL_RESTRICT L_row,
     std::size_t K,
     std::size_t M,
     std::size_t N,
@@ -1709,8 +1672,8 @@ struct FullTensorScheduledTaskRecord {
     double seconds = 0.0;
     std::uint64_t q_blocks_accumulated = 0;
     std::uint64_t final_dot_terms = 0;
-    std::uint64_t T2_dot_terms = 0;
-    std::uint64_t T4_dot_terms = 0;
+    std::uint64_t L_dot_terms = 0;
+    std::uint64_t R_dot_terms = 0;
     std::uint64_t middle_updates = 0;
     long double approx_flops = 0.0L;
 };

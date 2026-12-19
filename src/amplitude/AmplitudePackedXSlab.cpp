@@ -9,15 +9,15 @@ void add_packed_qlocal_stats(PackedQLocalContractionStats& dst,
                                     const PackedQLocalContractionStats& src) noexcept
 {
     dst.T1_values_total += src.T1_values_total;
-    dst.T3_values_total += src.T3_values_total;
+    dst.T2_values_total += src.T2_values_total;
 
     dst.active_q_blocks += src.active_q_blocks;
-    dst.T2_rows_built += src.T2_rows_built;
-    dst.T4_rows_built += src.T4_rows_built;
+    dst.L_rows_built += src.L_rows_built;
+    dst.R_rows_built += src.R_rows_built;
     dst.final_pairs += src.final_pairs;
 
-    dst.project_C_times_T2_blocks += src.project_C_times_T2_blocks;
-    dst.project_Ct_times_T4_blocks += src.project_Ct_times_T4_blocks;
+    dst.project_C_times_L_blocks += src.project_C_times_L_blocks;
+    dst.project_Ct_times_R_blocks += src.project_Ct_times_R_blocks;
     dst.pairwise_blocks += src.pairwise_blocks;
 
     dst.axpy_K1 += src.axpy_K1;
@@ -46,13 +46,13 @@ void add_packed_qlocal_stats(PackedQLocalContractionStats& dst,
 
     dst.time_T1_support += src.time_T1_support;
     dst.time_T1_values += src.time_T1_values;
-    dst.time_T3_support += src.time_T3_support;
-    dst.time_T3_values += src.time_T3_values;
+    dst.time_T2_support += src.time_T2_support;
+    dst.time_T2_values += src.time_T2_values;
     dst.time_q_loop += src.time_q_loop;
     dst.time_total += src.time_total;
 }
 
-std::uint64_t xslab_dense_T1T3_bytes_per_x(
+std::uint64_t xslab_dense_T1T2_bytes_per_x(
     const AmplitudeInputSupportPlan_HalfSjC& support)
 {
     const std::uint64_t K3d = static_cast<std::uint64_t>(support.channels.k3.size());
@@ -68,22 +68,22 @@ std::uint64_t xslab_dense_T1T3_bytes_per_x(
         xslab_sat_mul_u64(K4d,
         xslab_sat_mul_u64(L35, L25)));
 
-    const std::uint64_t T3_values =
+    const std::uint64_t T2_values =
         xslab_sat_mul_u64(L23,
         xslab_sat_mul_u64(K3d,
         xslab_sat_mul_u64(L24, L25)));
 
     std::uint64_t bytes =
-        xslab_bytes_for_values(xslab_sat_add_u64(T1_values, T3_values));
+        xslab_bytes_for_values(xslab_sat_add_u64(T1_values, T2_values));
 
     const std::uint64_t T1_blocks =
         xslab_sat_mul_u64(L45, xslab_sat_mul_u64(K4d, L35));
-    const std::uint64_t T3_blocks =
+    const std::uint64_t T2_blocks =
         xslab_sat_mul_u64(L23, xslab_sat_mul_u64(K3d, L24));
 
     bytes = xslab_sat_add_u64(
         bytes,
-        xslab_sat_mul_u64(xslab_sat_add_u64(T1_blocks, T3_blocks),
+        xslab_sat_mul_u64(xslab_sat_add_u64(T1_blocks, T2_blocks),
                           static_cast<std::uint64_t>(sizeof(Range1D)))
     );
 
@@ -94,7 +94,7 @@ PackedAmplitudeXCost estimate_amplitude_x_cost_from_global_support(
     const AmplitudeInputSupportPlan_HalfSjC& support,
     std::size_t ix,
     bool include_slab_sj_metadata,
-    bool dense_T1T3_estimate)
+    bool dense_T1T2_estimate)
 {
     const std::size_t X   = support.channels.xvals.size();
     const std::size_t K3d = support.channels.k3.size();
@@ -195,8 +195,8 @@ PackedAmplitudeXCost estimate_amplitude_x_cost_from_global_support(
         c.sj_metadata_bytes = meta;
     }
 
-    if (dense_T1T3_estimate) {
-        c.T1T3_bytes = xslab_dense_T1T3_bytes_per_x(support);
+    if (dense_T1T2_estimate) {
+        c.T1T2_bytes = xslab_dense_T1T2_bytes_per_x(support);
     }
 
     return c;
@@ -262,7 +262,7 @@ PackedAmplitudeXSlabPlan choose_packed_amplitude_x_slabs_from_memory_generated_s
                 spins,
                 ix,
                 opt.include_slab_sj_metadata,
-                opt.dense_T1T3_estimate));
+                opt.dense_T1T2_estimate));
     }
 
     const std::size_t max_tile = opt.max_x_per_slab == 0 ? 1 : opt.max_x_per_slab;
@@ -276,22 +276,22 @@ PackedAmplitudeXSlabPlan choose_packed_amplitude_x_slabs_from_memory_generated_s
 
         std::uint64_t sj_payload = 0;
         std::uint64_t sj_meta = 0;
-        std::uint64_t T1T3_sum = 0;
-        std::uint64_t T1T3_max = 0;
+        std::uint64_t T1T2_sum = 0;
+        std::uint64_t T1T2_max = 0;
 
         while (slab.ix_end < X && slab.size() < max_tile) {
             const PackedAmplitudeXCost& cx = plan.xcosts[slab.ix_end];
 
             const std::uint64_t next_sj_payload = xslab_sat_add_u64(sj_payload, cx.sj_payload_bytes);
             const std::uint64_t next_sj_meta = xslab_sat_add_u64(sj_meta, cx.sj_metadata_bytes);
-            const std::uint64_t next_T1T3_sum = xslab_sat_add_u64(T1T3_sum, cx.T1T3_bytes);
-            const std::uint64_t next_T1T3_max = std::max(T1T3_max, cx.T1T3_bytes);
+            const std::uint64_t next_T1T2_sum = xslab_sat_add_u64(T1T2_sum, cx.T1T2_bytes);
+            const std::uint64_t next_T1T2_max = std::max(T1T2_max, cx.T1T2_bytes);
 
-            const std::uint64_t T1T3_for_slab =
-                opt.reuse_T1T3_per_x ? next_T1T3_max : next_T1T3_sum;
+            const std::uint64_t T1T2_for_slab =
+                opt.reuse_T1T2_per_x ? next_T1T2_max : next_T1T2_sum;
 
             std::uint64_t variable = xslab_sat_add_u64(next_sj_payload, next_sj_meta);
-            variable = xslab_sat_add_u64(variable, T1T3_for_slab);
+            variable = xslab_sat_add_u64(variable, T1T2_for_slab);
             variable = xslab_add_fractional_overhead(variable, opt.variable_overhead_fraction);
 
             const std::uint64_t peak = xslab_sat_add_u64(plan.fixed_bytes, variable);
@@ -305,17 +305,17 @@ PackedAmplitudeXSlabPlan choose_packed_amplitude_x_slabs_from_memory_generated_s
 
             sj_payload = next_sj_payload;
             sj_meta = next_sj_meta;
-            T1T3_sum = next_T1T3_sum;
-            T1T3_max = next_T1T3_max;
+            T1T2_sum = next_T1T2_sum;
+            T1T2_max = next_T1T2_max;
             ++slab.ix_end;
 
             slab.sj_payload_bytes = sj_payload;
             slab.sj_metadata_bytes = sj_meta;
-            slab.T1T3_bytes = opt.reuse_T1T3_per_x ? T1T3_max : T1T3_sum;
+            slab.T1T2_bytes = opt.reuse_T1T2_per_x ? T1T2_max : T1T2_sum;
             slab.estimated_variable_bytes = xslab_add_fractional_overhead(
                 xslab_sat_add_u64(
                     xslab_sat_add_u64(slab.sj_payload_bytes, slab.sj_metadata_bytes),
-                    slab.T1T3_bytes),
+                    slab.T1T2_bytes),
                 opt.variable_overhead_fraction);
             slab.estimated_peak_bytes = xslab_sat_add_u64(plan.fixed_bytes, slab.estimated_variable_bytes);
             slab.fits_budget = slab.estimated_peak_bytes <= plan.memory_budget_bytes;
@@ -421,14 +421,14 @@ PackedAmplitudeSupportFullXBypassEstimate estimate_support_full_x_bypass_peak(
         xslab_full_dense_sj_payload_upper_bound_bytes(static_support);
     e.sj_metadata_upper_bound_bytes =
         xslab_full_sj_metadata_upper_bound_bytes(static_support);
-    e.T1T3_bytes = opt.dense_T1T3_estimate
-        ? xslab_dense_T1T3_bytes_per_x(static_support)
+    e.T1T2_bytes = opt.dense_T1T2_estimate
+        ? xslab_dense_T1T2_bytes_per_x(static_support)
         : 0ull;
 
     std::uint64_t variable = 0;
     variable = xslab_sat_add_u64(variable, e.dense_sj_payload_upper_bound_bytes);
     variable = xslab_sat_add_u64(variable, e.sj_metadata_upper_bound_bytes);
-    variable = xslab_sat_add_u64(variable, e.T1T3_bytes);
+    variable = xslab_sat_add_u64(variable, e.T1T2_bytes);
     e.estimated_variable_bytes =
         xslab_add_fractional_overhead(variable, opt.variable_overhead_fraction);
     e.estimated_peak_bytes = xslab_sat_add_u64(e.fixed_bytes, e.estimated_variable_bytes);

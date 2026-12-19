@@ -40,7 +40,7 @@ namespace b4support {
 // x-slice + q-slab streamed fallback, half-stored sjC
 // ============================================================================
 // This is the memory-emergency path used when even X=1 cannot store all sjC.
-// It keeps the wing tensors for one x-slice, builds T1/T3 once, then streams
+// It keeps the wing tensors for one x-slice, builds T1/T2 once, then streams
 // sjC over q=(l24,l34,l35) slabs.  The q-slab support still uses the half-sjC
 // storage map, including storage representatives outside the logical q-slab
 // when the reflected partner owns the payload.
@@ -156,7 +156,7 @@ struct PackedAmplitudeXQTimings {
     double planning = 0.0;
     double xsupport = 0.0;
     double wing_fill = 0.0;
-    double T1T3 = 0.0;
+    double T1T2 = 0.0;
     double qsupport = 0.0;
     double sjC_fill = 0.0;
     double qcontract = 0.0;
@@ -164,7 +164,7 @@ struct PackedAmplitudeXQTimings {
     double total = 0.0;
 
     double accounted() const noexcept {
-        return planning + xsupport + wing_fill + T1T3 + qsupport + sjC_fill + qcontract + release;
+        return planning + xsupport + wing_fill + T1T2 + qsupport + sjC_fill + qcontract + release;
     }
     double unaccounted() const noexcept { return total - accounted(); }
 };
@@ -191,7 +191,7 @@ struct PackedAmplitudeXQResult {
         os << "time planning              = " << timings.planning << " s\n";
         os << "time x support             = " << timings.xsupport << " s\n";
         os << "time wing sj fill          = " << timings.wing_fill << " s\n";
-        os << "time T1/T3 once per x      = " << timings.T1T3 << " s\n";
+        os << "time T1/T2 once per x      = " << timings.T1T2 << " s\n";
         os << "time q support             = " << timings.qsupport << " s\n";
         os << "time sjC q-slab fill       = " << timings.sjC_fill << " s\n";
         os << "time q-slab contraction    = " << timings.qcontract << " s\n";
@@ -210,10 +210,10 @@ inline std::uint64_t xqslab_wing_payload_bytes(const AmplitudeInputSupportPlan_H
     );
 }
 
-inline std::uint64_t xqslab_T1T3_payload_bytes(const RangeBlockSupport1D& T1,
-                                               const RangeBlockSupport1D& T3)
+inline std::uint64_t xqslab_T1T2_payload_bytes(const RangeBlockSupport1D& T1,
+                                               const RangeBlockSupport1D& T2)
 {
-    return xqslab_sat_add_u64(T1.payload_bytes(), T3.payload_bytes());
+    return xqslab_sat_add_u64(T1.payload_bytes(), T2.payload_bytes());
 }
 
 inline std::uint64_t xqslab_memory_budget(const PackedAmplitudeXQSlabOptions& opt)
@@ -249,7 +249,7 @@ std::vector<PackedAmplitudeQSlab> choose_q_slabs_for_xslice_half_sjC(
     const AmplitudeInputSupportPlan_HalfSjC& xslice_full_support,
     const AmplitudeInputSupportPlan_HalfSjC& wing_support,
     const RangeBlockSupport1D& T1,
-    const RangeBlockSupport1D& T3,
+    const RangeBlockSupport1D& T2,
     const PackedAmplitudeXQSlabOptions& opt,
     std::uint64_t fixed_bytes);
 
@@ -265,7 +265,7 @@ PackedAmplitudeXQResult contract_packed_amplitude_xqslab_streamed_generated_supp
     const PackedAmplitudeBoosters& packed_B,
     const std::array<int, 10>& spins,
     const PackedAmplitudeXQSlabOptions& opt = {},
-    WingExecutionOrder order = WingExecutionOrder::LeftThenRight,
+    WingExecutionOrder order = WingExecutionOrder::T2ThenT1,
     PackedContractionOptions contraction_options = {},
     std::ostream* log = nullptr);
 

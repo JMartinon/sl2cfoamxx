@@ -95,13 +95,13 @@ void fill_T1_values_packed_slice_coherent(
 #endif
 }
 
-void fill_T3_values_packed_slice_coherent(
+void fill_T2_values_packed_slice_coherent(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeCoherentBoosters& B,
-    const RangeBlockSupport1D& T3_support,
+    const RangeBlockSupport1D& T2_support,
     std::size_t ix,
-    b4utils::ComplexBuffer<>& T3_values,
+    b4utils::ComplexBuffer<>& T2_values,
     PackedContractionOptions opt)
 {
     const std::size_t K2d = support.channels.k2.size();
@@ -111,7 +111,7 @@ void fill_T3_values_packed_slice_coherent(
     const std::size_t L25 = support.l25.size();
 
     assert(ix < support.channels.xvals.size());
-    T3_values.resize_discard(std::max<std::size_t>(1, static_cast<std::size_t>(T3_support.packed_values)));
+    T2_values.resize_discard(std::max<std::size_t>(1, static_cast<std::size_t>(T2_support.packed_values)));
 
     const std::size_t p2_size = K2d * L25;
     const std::size_t parallel_work = L23 * L24 * K3d * K2d * L25;
@@ -143,12 +143,12 @@ void fill_T3_values_packed_slice_coherent(
         }
 
         for (std::size_t ik3 = 0; ik3 < K3d; ++ik3) {
-            const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
-            const Range1D& r_out = T3_support.blocks[T3_block];
+            const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
+            const Range1D& r_out = T2_support.blocks[T2_block];
             if (r_out.empty()) continue;
 
-            double* B4PACK_RESTRICT out_re = T3_values.re_data() + r_out.offset;
-            double* B4PACK_RESTRICT out_im = T3_values.im_data() + r_out.offset;
+            double* B4PACK_RESTRICT out_re = T2_values.re_data() + r_out.offset;
+            double* B4PACK_RESTRICT out_im = T2_values.im_data() + r_out.offset;
             const std::size_t n_out = r_out.count();
             qlocal_zero_complex_row(out_re, out_im, n_out);
 
@@ -245,11 +245,11 @@ void build_T1_support_qlocal_slice_coherent_lane_into(
     finalize_offsets(T1);
 }
 
-void build_T3_support_qlocal_slice_coherent_lane_into(
+void build_T2_support_qlocal_slice_coherent_lane_into(
     const AmplitudeInputSupportPlan& common,
     const RangeBlockSupport1D& sjE,
     std::size_t ix,
-    RangeBlockSupport1D& T3,
+    RangeBlockSupport1D& T2,
     PackedContractionOptions opt)
 {
     const std::size_t K3d = common.channels.k3.size();
@@ -259,7 +259,7 @@ void build_T3_support_qlocal_slice_coherent_lane_into(
     const std::size_t L25 = common.l25.size();
 
     assert(ix < common.channels.xvals.size());
-    assert(T3.blocks.size() == L23 * K3d * L24);
+    assert(T2.blocks.size() == L23 * K3d * L24);
 
     const std::size_t nblocks = L23 * K3d * L24;
 
@@ -275,12 +275,12 @@ void build_T3_support_qlocal_slice_coherent_lane_into(
             for (std::size_t il24 = 0; il24 < L24; ++il24) {
                 const std::size_t il23 = static_cast<std::size_t>(il23_s);
 
-                const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
+                const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
                 const std::size_t sjD_block = idx4(ix, ik3, il23, il24, K3d, L23, L24);
                 const Range1D& r_sjD = common.sjD.blocks[sjD_block];
 
                 if (r_sjD.empty()) {
-                    T3.blocks[T3_block] = empty_range_1d();
+                    T2.blocks[T2_block] = empty_range_1d();
                     continue;
                 }
 
@@ -297,12 +297,12 @@ void build_T3_support_qlocal_slice_coherent_lane_into(
                     }
                 }
 
-                T3.blocks[T3_block] = cover.finish();
+                T2.blocks[T2_block] = cover.finish();
             }
         }
     }
 
-    finalize_offsets(T3);
+    finalize_offsets(T2);
 }
 
 void fill_T1_values_packed_slice_coherent_lane(
@@ -396,14 +396,14 @@ void fill_T1_values_packed_slice_coherent_lane(
 #endif
 }
 
-void fill_T3_values_packed_slice_coherent_lane(
+void fill_T2_values_packed_slice_coherent_lane(
     const AmplitudeInputSupportPlan& common,
     const RangeBlockSupport1D& sjE,
     const PackedAmplitudeSJTensors& sj,
     const PackedAmplitudeCoherentBoosters& B,
-    const RangeBlockSupport1D& T3_support,
+    const RangeBlockSupport1D& T2_support,
     std::size_t ix,
-    b4utils::ComplexBuffer<>& T3_values,
+    b4utils::ComplexBuffer<>& T2_values,
     PackedContractionOptions opt)
 {
     const std::size_t K2d = common.channels.k2.size();
@@ -413,7 +413,7 @@ void fill_T3_values_packed_slice_coherent_lane(
     const std::size_t L25 = common.l25.size();
 
     assert(ix < common.channels.xvals.size());
-    T3_values.resize_discard(std::max<std::size_t>(1, static_cast<std::size_t>(T3_support.packed_values)));
+    T2_values.resize_discard(std::max<std::size_t>(1, static_cast<std::size_t>(T2_support.packed_values)));
 
     const std::size_t p2_size = K2d * L25;
     const std::size_t parallel_work = L23 * L24 * K3d * K2d * L25;
@@ -445,12 +445,12 @@ void fill_T3_values_packed_slice_coherent_lane(
         }
 
         for (std::size_t ik3 = 0; ik3 < K3d; ++ik3) {
-            const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
-            const Range1D& r_out = T3_support.blocks[T3_block];
+            const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
+            const Range1D& r_out = T2_support.blocks[T2_block];
             if (r_out.empty()) continue;
 
-            double* B4PACK_RESTRICT out_re = T3_values.re_data() + r_out.offset;
-            double* B4PACK_RESTRICT out_im = T3_values.im_data() + r_out.offset;
+            double* B4PACK_RESTRICT out_re = T2_values.re_data() + r_out.offset;
+            double* B4PACK_RESTRICT out_im = T2_values.im_data() + r_out.offset;
             const std::size_t n_out = r_out.count();
             qlocal_zero_complex_row(out_re, out_im, n_out);
 
@@ -487,7 +487,7 @@ void fill_T3_values_packed_slice_coherent_lane(
 #endif
 }
 
-Range1D build_T2_panel_for_q_coherent(
+Range1D build_L_panel_for_q_coherent(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
@@ -497,9 +497,9 @@ Range1D build_T2_panel_for_q_coherent(
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4PACK_RESTRICT T2_re,
-    double* B4PACK_RESTRICT T2_im,
-    Range1D* B4PACK_RESTRICT T2_ranges,
+    double* B4PACK_RESTRICT L_re,
+    double* B4PACK_RESTRICT L_im,
+    Range1D* B4PACK_RESTRICT L_ranges,
     PackedQLocalThreadCounters* counters)
 {
     const std::size_t K4d = support.channels.k4.size();
@@ -511,8 +511,8 @@ Range1D build_T2_panel_for_q_coherent(
 
     for (std::size_t jb = 0; jb < nk4; ++jb) {
         const std::size_t ik4 = ik4_begin + jb;
-        double* row_re = T2_re + jb * L25;
-        double* row_im = T2_im + jb * L25;
+        double* row_re = L_re + jb * L25;
+        double* row_im = L_im + jb * L25;
         qlocal_zero_complex_row(row_re, row_im, L25);
         Range1D row_range = empty_range_1d();
 
@@ -536,28 +536,28 @@ Range1D build_T2_panel_for_q_coherent(
                 qlocal_cover_range_with_range(row_range, r_T1);
             }
         }
-        T2_ranges[jb] = row_range;
+        L_ranges[jb] = row_range;
         if (!row_range.empty()) {
             qlocal_cover_range_with_range(panel_cover, row_range);
-            if (counters) ++counters->T2_rows_built;
+            if (counters) ++counters->L_rows_built;
         }
     }
     return panel_cover;
 }
 
-Range1D build_T4_panel_for_q_coherent(
+Range1D build_R_panel_for_q_coherent(
     const AmplitudeInputSupportPlan& support,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const PackedAmplitudeCoherentBoosters& B,
     std::size_t ik3_begin,
     std::size_t nk3,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
-    double* B4PACK_RESTRICT T4_re,
-    double* B4PACK_RESTRICT T4_im,
-    Range1D* B4PACK_RESTRICT T4_ranges,
+    double* B4PACK_RESTRICT R_re,
+    double* B4PACK_RESTRICT R_im,
+    Range1D* B4PACK_RESTRICT R_ranges,
     PackedQLocalThreadCounters* counters)
 {
     const std::size_t K3d = support.channels.k3.size();
@@ -569,8 +569,8 @@ Range1D build_T4_panel_for_q_coherent(
 
     for (std::size_t ib = 0; ib < nk3; ++ib) {
         const std::size_t ik3 = ik3_begin + ib;
-        double* row_re = T4_re + ib * L25;
-        double* row_im = T4_im + ib * L25;
+        double* row_re = R_re + ib * L25;
+        double* row_im = R_im + ib * L25;
         qlocal_zero_complex_row(row_re, row_im, L25);
         Range1D row_range = empty_range_1d();
 
@@ -580,38 +580,37 @@ Range1D build_T4_panel_for_q_coherent(
             const double* B3_re = B.B3.re_data() + r_B3.offset;
             const double* B3_im = B.B3.im_data() + r_B3.offset;
             for (std::size_t il23 = r_B3.begin; il23 < r_B3.end; ++il23) {
-                const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
-                const Range1D& r_T3 = T3_support.blocks[T3_block];
-                if (r_T3.empty()) continue;
+                const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
+                const Range1D& r_T2 = T2_support.blocks[T2_block];
+                if (r_T2.empty()) continue;
                 const double ar = B3_re[il23 - r_B3.begin];
                 const double ai = B3_im[il23 - r_B3.begin];
-                const double* src_re = T3_values.re_data() + r_T3.offset;
-                const double* src_im = T3_values.im_data() + r_T3.offset;
+                const double* src_re = T2_values.re_data() + r_T2.offset;
+                const double* src_im = T2_values.im_data() + r_T2.offset;
                 qlocal_axpy_complex_to_complex(ar, ai, src_re, src_im,
-                                               row_re + r_T3.begin,
-                                               row_im + r_T3.begin,
-                                               r_T3.count());
-                qlocal_cover_range_with_range(row_range, r_T3);
+                                               row_re + r_T2.begin,
+                                               row_im + r_T2.begin,
+                                               r_T2.count());
+                qlocal_cover_range_with_range(row_range, r_T2);
             }
         }
-        T4_ranges[ib] = row_range;
+        R_ranges[ib] = row_range;
         if (!row_range.empty()) {
             qlocal_cover_range_with_range(panel_cover, row_range);
-            if (counters) ++counters->T4_rows_built;
+            if (counters) ++counters->R_rows_built;
         }
     }
     return panel_cover;
 }
 
-b4utils::Complex64 contract_q_block_project_C_times_T2_streamed_coherent(
+b4utils::Complex64 contract_q_block_project_C_times_L_streamed_coherent(
     const AmplitudeInputSupportPlan& support,
     const double* C_base,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -619,78 +618,73 @@ b4utils::Complex64 contract_q_block_project_C_times_T2_streamed_coherent(
     PackedQLocalComplexThreadWorkspace& ws,
     PackedQLocalThreadCounters* counters)
 {
-    const std::size_t L24 = support.l24.size();
-    const std::size_t L34 = support.l34.size();
-    const std::size_t L35 = support.l35.size();
     const std::size_t L25 = support.l25.size();
     const std::size_t nk3 = static_cast<std::size_t>(rC.i_end - rC.i_begin);
     const std::size_t nk4 = static_cast<std::size_t>(rC.j_end - rC.j_begin);
-    (void)idx4(ix, il24, il34, il35, L24, L34, L35);
 
-    double* T2_re = ws.T2_re.data(); double* T2_im = ws.T2_im.data();
-    double* T4_re = ws.T4_re.data(); double* T4_im = ws.T4_im.data();
-    double* W_re  = ws.work_re.data(); double* W_im  = ws.work_im.data();
+    double* L_re = ws.L_re.data(); double* L_im = ws.L_im.data();
+    double* R_re = ws.R_re.data(); double* R_im = ws.R_im.data();
+    double* CL_re = ws.work_re.data(); double* CL_im = ws.work_im.data();
 
-    Range1D* T2_ranges = ws.T2_ranges.data();
-    Range1D* T4_ranges = ws.T4_ranges.data();
+    Range1D* L_ranges = ws.L_ranges.data();
+    Range1D* R_ranges = ws.R_ranges.data();
 
-    const Range1D T2_cover = build_T2_panel_for_q_coherent(
+    const Range1D L_cover = build_L_panel_for_q_coherent(
         support, T1_support, T1_values, B, rC.j_begin, nk4,
-        il24, il34, il35, T2_re, T2_im, T2_ranges, counters);
-    if (T2_cover.empty()) return {0.0, 0.0};
+        il24, il34, il35, L_re, L_im, L_ranges, counters);
+    if (L_cover.empty()) return {0.0, 0.0};
 
-    const Range1D T4_cover = build_T4_panel_for_q_coherent(
-        support, T3_support, T3_values, B, rC.i_begin, nk3,
-        il24, il34, il35, T4_re, T4_im, T4_ranges, counters);
-    if (T4_cover.empty()) return {0.0, 0.0};
+    const Range1D R_cover = build_R_panel_for_q_coherent(
+        support, T2_support, T2_values, B, rC.i_begin, nk3,
+        il24, il34, il35, R_re, R_im, R_ranges, counters);
+    if (R_cover.empty()) return {0.0, 0.0};
 
-    qlocal_zero_complex_row(W_re, W_im, nk3 * L25);
+    qlocal_zero_complex_row(CL_re, CL_im, nk3 * L25);
 
     for (std::size_t jb = 0; jb < nk4; ++jb) {
-        const Range1D& r_T2 = T2_ranges[jb];
-        if (r_T2.empty()) continue;
-        const double* row_re = T2_re + jb * L25;
-        const double* row_im = T2_im + jb * L25;
+        const Range1D& r_L = L_ranges[jb];
+        if (r_L.empty()) continue;
+        const double* row_re = L_re + jb * L25;
+        const double* row_im = L_im + jb * L25;
         const double* C_col = C_base + nk3 * jb;
         for (std::size_t ib = 0; ib < nk3; ++ib) {
             const double c = C_col[ib];
             qlocal_axpy_real_to_complex(c,
-                                        row_re + r_T2.begin,
-                                        row_im + r_T2.begin,
-                                        W_re + ib * L25 + r_T2.begin,
-                                        W_im + ib * L25 + r_T2.begin,
-                                        r_T2.count());
+                                        row_re + r_L.begin,
+                                        row_im + r_L.begin,
+                                        CL_re + ib * L25 + r_L.begin,
+                                        CL_im + ib * L25 + r_L.begin,
+                                        r_L.count());
         }
     }
 
-    const Range1D active_cover = intersect_2_ranges(T2_cover, T4_cover);
+    const Range1D active_cover = intersect_2_ranges(L_cover, R_cover);
     if (active_cover.empty()) return {0.0, 0.0};
 
-    b4utils::Complex64 local{0.0, 0.0};
+    b4utils::Complex64 z{0.0, 0.0};
     for (std::size_t ib = 0; ib < nk3; ++ib) {
-        const Range1D& r_T4 = T4_ranges[ib];
-        if (r_T4.empty()) continue;
-        const Range1D r = intersect_2_ranges(active_cover, r_T4);
+        const Range1D& r_R = R_ranges[ib];
+        if (r_R.empty()) continue;
+        const Range1D r = intersect_2_ranges(active_cover, r_R);
         if (r.empty()) continue;
-        const b4utils::Complex64 z = qlocal_dot_complex_no_conj(
-            W_re + ib * L25 + r.begin, W_im + ib * L25 + r.begin,
-            T4_re + ib * L25 + r.begin, T4_im + ib * L25 + r.begin,
+        const b4utils::Complex64 row_dot = qlocal_dot_complex_no_conj(
+            CL_re + ib * L25 + r.begin, CL_im + ib * L25 + r.begin,
+            R_re + ib * L25 + r.begin, R_im + ib * L25 + r.begin,
             r.count());
-        local.re += z.re;
-        local.im += z.im;
+        z.re += row_dot.re;
+        z.im += row_dot.im;
     }
-    return local;
+    return z;
 }
 
-b4utils::Complex64 contract_q_block_project_Ct_times_T4_streamed_coherent(
+b4utils::Complex64 contract_q_block_project_Ct_times_R_streamed_coherent(
     const AmplitudeInputSupportPlan& support,
     const double* C_base,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -698,65 +692,61 @@ b4utils::Complex64 contract_q_block_project_Ct_times_T4_streamed_coherent(
     PackedQLocalComplexThreadWorkspace& ws,
     PackedQLocalThreadCounters* counters)
 {
-    const std::size_t L24 = support.l24.size();
-    const std::size_t L34 = support.l34.size();
-    const std::size_t L35 = support.l35.size();
     const std::size_t L25 = support.l25.size();
     const std::size_t nk3 = static_cast<std::size_t>(rC.i_end - rC.i_begin);
     const std::size_t nk4 = static_cast<std::size_t>(rC.j_end - rC.j_begin);
-    (void)idx4(ix, il24, il34, il35, L24, L34, L35);
 
-    double* T2_re = ws.T2_re.data(); double* T2_im = ws.T2_im.data();
-    double* T4_re = ws.T4_re.data(); double* T4_im = ws.T4_im.data();
-    double* V_re  = ws.work_re.data(); double* V_im  = ws.work_im.data();
-    Range1D* T2_ranges = ws.T2_ranges.data();
-    Range1D* T4_ranges = ws.T4_ranges.data();
+    double* L_re = ws.L_re.data(); double* L_im = ws.L_im.data();
+    double* R_re = ws.R_re.data(); double* R_im = ws.R_im.data();
+    double* D_R_re = ws.work_re.data(); double* D_R_im = ws.work_im.data();
+    Range1D* L_ranges = ws.L_ranges.data();
+    Range1D* R_ranges = ws.R_ranges.data();
 
-    const Range1D T4_cover = build_T4_panel_for_q_coherent(
-        support, T3_support, T3_values, B, rC.i_begin, nk3,
-        il24, il34, il35, T4_re, T4_im, T4_ranges, counters);
-    if (T4_cover.empty()) return {0.0, 0.0};
+    const Range1D R_cover = build_R_panel_for_q_coherent(
+        support, T2_support, T2_values, B, rC.i_begin, nk3,
+        il24, il34, il35, R_re, R_im, R_ranges, counters);
+    if (R_cover.empty()) return {0.0, 0.0};
 
-    const Range1D T2_cover = build_T2_panel_for_q_coherent(
+    const Range1D L_cover = build_L_panel_for_q_coherent(
         support, T1_support, T1_values, B, rC.j_begin, nk4,
-        il24, il34, il35, T2_re, T2_im, T2_ranges, counters);
-    if (T2_cover.empty()) return {0.0, 0.0};
+        il24, il34, il35, L_re, L_im, L_ranges, counters);
+    if (L_cover.empty()) return {0.0, 0.0};
 
-    qlocal_zero_complex_row(V_re, V_im, nk4 * L25);
+    qlocal_zero_complex_row(D_R_re, D_R_im, nk4 * L25);
 
     for (std::size_t ib = 0; ib < nk3; ++ib) {
-        const Range1D& r_T4 = T4_ranges[ib];
-        if (r_T4.empty()) continue;
-        const double* row_re = T4_re + ib * L25;
-        const double* row_im = T4_im + ib * L25;
+        const Range1D& r_R = R_ranges[ib];
+        if (r_R.empty()) continue;
+        const double* row_re = R_re + ib * L25;
+        const double* row_im = R_im + ib * L25;
         for (std::size_t jb = 0; jb < nk4; ++jb) {
             const double c = C_base[ib + nk3 * jb];
             qlocal_axpy_real_to_complex(c,
-                                        row_re + r_T4.begin,
-                                        row_im + r_T4.begin,
-                                        V_re + jb * L25 + r_T4.begin,
-                                        V_im + jb * L25 + r_T4.begin,
-                                        r_T4.count());
+                                        row_re + r_R.begin,
+                                        row_im + r_R.begin,
+                                        D_R_re + jb * L25 + r_R.begin,
+                                        D_R_im + jb * L25 + r_R.begin,
+                                        r_R.count());
         }
     }
 
-    const Range1D active_cover = intersect_2_ranges(T4_cover, T2_cover);
+    const Range1D active_cover = intersect_2_ranges(R_cover, L_cover);
     if (active_cover.empty()) return {0.0, 0.0};
 
-    b4utils::Complex64 local{0.0, 0.0};
+    b4utils::Complex64 z{0.0, 0.0};
     for (std::size_t jb = 0; jb < nk4; ++jb) {
-        const Range1D& r_T2 = T2_ranges[jb];
-        if (r_T2.empty()) continue;
-        const Range1D r = intersect_2_ranges(active_cover, r_T2);
+        const Range1D& r_L = L_ranges[jb];
+        if (r_L.empty()) continue;
+        const Range1D r = intersect_2_ranges(active_cover, r_L);
         if (r.empty()) continue;
-        const b4utils::Complex64 z = qlocal_dot_complex_no_conj(
-            T2_re + jb * L25 + r.begin, T2_im + jb * L25 + r.begin,
-            V_re + jb * L25 + r.begin,  V_im + jb * L25 + r.begin,
+        const b4utils::Complex64 row_dot = qlocal_dot_complex_no_conj(
+            L_re + jb * L25 + r.begin, L_im + jb * L25 + r.begin,
+            D_R_re + jb * L25 + r.begin,  D_R_im + jb * L25 + r.begin,
             r.count());
-        local.re += z.re;
-        local.im += z.im;
+        z.re += row_dot.re;
+        z.im += row_dot.im;
     }
-    return local;
+    return z;
 }
 
 b4utils::Complex64 contract_qlocal_streamed_slice_allq_half_sjC_coherent(
@@ -765,8 +755,8 @@ b4utils::Complex64 contract_qlocal_streamed_slice_allq_half_sjC_coherent(
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     std::size_t ix,
     PackedContractionOptions opt,
     PackedQLocalContractionStats* stats)
@@ -825,12 +815,12 @@ b4utils::Complex64 contract_qlocal_streamed_slice_allq_half_sjC_coherent(
                         materialize_logical_sjC_panel_half(support, sj, C_block, logical, Ctmp);
                         C_base = Ctmp.data();
                     }
-                    const b4utils::Complex64 q = contract_q_block_streamed_adaptive_coherent(
-                        support, C_base, B, T1_support, T1_values, T3_support, T3_values,
-                        ix, il24, il34, il35, logical, ws,
+                    const b4utils::Complex64 z = contract_q_block_streamed_adaptive_coherent(
+                        support, C_base, B, T1_support, T1_values, T2_support, T2_values,
+                        il24, il34, il35, logical, ws,
                         stats ? &local_counters : nullptr);
-                    slice_re += q.re;
-                    slice_im += q.im;
+                    slice_re += z.re;
+                    slice_im += z.im;
                 }
             }
         }
@@ -847,15 +837,15 @@ std::vector<PackedAmplitudeQSlab> choose_q_slabs_for_xslice_half_sjC_coherent(
     const AmplitudeInputSupportPlan_HalfSjC& xslice_full_support,
     const AmplitudeInputSupportPlan_HalfSjC& wing_support,
     const RangeBlockSupport1D& T1,
-    const RangeBlockSupport1D& T3,
+    const RangeBlockSupport1D& T2,
     const PackedAmplitudeXQSlabOptions& opt,
     std::uint64_t fixed_bytes)
 {
     const std::size_t Q = amplitude_q_count_half_sjC(xslice_full_support);
     const std::uint64_t budget = xqslab_memory_budget(opt);
     const std::uint64_t wing_bytes = xqslab_wing_payload_bytes(wing_support);
-    // Coherent T1/T3 payload is split-complex, so double the real estimate.
-    const std::uint64_t T_bytes = xqslab_sat_mul_u64(2ull, xqslab_T1T3_payload_bytes(T1, T3));
+    // Coherent T1/T2 payload is split-complex, so double the real estimate.
+    const std::uint64_t T_bytes = xqslab_sat_mul_u64(2ull, xqslab_T1T2_payload_bytes(T1, T2));
     const std::uint64_t q_metadata = xslice_full_support.sjC.metadata_bytes()
         + static_cast<std::uint64_t>(xslice_full_support.sjC_map.size() * sizeof(AmplitudeSjCHalfBlockMap));
     std::uint64_t base_variable = 0;
@@ -964,24 +954,24 @@ PackedAmplitudeCoherentXQResult contract_packed_amplitude_coherent_xqslab_stream
             PackedQLocalComplexValueWorkspace vws;
 
             t0 = clock::now();
-            if (order == WingExecutionOrder::LeftThenRight) {
-                build_T3_support_qlocal_slice_into(wing_support, 0u, sws.T3, contraction_options);
-                fill_T3_values_packed_slice_coherent(wing_support, sj, packed_B, sws.T3, 0u, vws.T3, contraction_options);
+            if (order == WingExecutionOrder::T2ThenT1) {
+                build_T2_support_qlocal_slice_into(wing_support, 0u, sws.T2, contraction_options);
+                fill_T2_values_packed_slice_coherent(wing_support, sj, packed_B, sws.T2, 0u, vws.T2, contraction_options);
                 build_T1_support_qlocal_slice_into(wing_support, 0u, sws.T1, contraction_options);
                 fill_T1_values_packed_slice_coherent(wing_support, sj, packed_B, sws.T1, 0u, vws.T1, contraction_options);
             } else {
                 build_T1_support_qlocal_slice_into(wing_support, 0u, sws.T1, contraction_options);
                 fill_T1_values_packed_slice_coherent(wing_support, sj, packed_B, sws.T1, 0u, vws.T1, contraction_options);
-                build_T3_support_qlocal_slice_into(wing_support, 0u, sws.T3, contraction_options);
-                fill_T3_values_packed_slice_coherent(wing_support, sj, packed_B, sws.T3, 0u, vws.T3, contraction_options);
+                build_T2_support_qlocal_slice_into(wing_support, 0u, sws.T2, contraction_options);
+                fill_T2_values_packed_slice_coherent(wing_support, sj, packed_B, sws.T2, 0u, vws.T2, contraction_options);
             }
-            result.timings.T1T3 += xqslab_seconds_since(t0);
+            result.timings.T1T2 += xqslab_seconds_since(t0);
             result.stats.T1_values_total += sws.T1.packed_values;
-            result.stats.T3_values_total += sws.T3.packed_values;
+            result.stats.T2_values_total += sws.T2.packed_values;
 
             t0 = clock::now();
             const auto qslabs = choose_q_slabs_for_xslice_half_sjC_coherent(
-                xslice_full_support, wing_support, sws.T1, sws.T3, opt, fixed_bytes);
+                xslice_full_support, wing_support, sws.T1, sws.T2, opt, fixed_bytes);
             result.timings.planning += xqslab_seconds_since(t0);
 
             if (log && opt.print_plan) {
@@ -1017,7 +1007,7 @@ PackedAmplitudeCoherentXQResult contract_packed_amplitude_coherent_xqslab_stream
 
                 t0 = clock::now();
                 const b4utils::Complex64 qamp = contract_qlocal_streamed_slice_allq_half_sjC_coherent(
-                    q_support, sj, packed_B, sws.T1, vws.T1, sws.T3, vws.T3, 0u,
+                    q_support, sj, packed_B, sws.T1, vws.T1, sws.T2, vws.T2, 0u,
                     contraction_options, opt.print_contraction_stats ? &result.stats : nullptr);
                 x_amp.re += qamp.re;
                 x_amp.im += qamp.im;
@@ -1447,15 +1437,15 @@ void fill_packed_coherent_C1_sjA_sjE_all_half_sjC(
     }
 }
 
-Range1D build_T2_panel_for_q_coherent_skeleton(
+Range1D build_L_panel_for_q_coherent_skeleton(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
     const PackedAmplitudeCoherentBoosters& B,
     const CoherentC1QBlockSkeleton& q,
-    double* B4PACK_RESTRICT T2_re,
-    double* B4PACK_RESTRICT T2_im,
-    Range1D* B4PACK_RESTRICT T2_ranges,
+    double* B4PACK_RESTRICT L_re,
+    double* B4PACK_RESTRICT L_im,
+    Range1D* B4PACK_RESTRICT L_ranges,
     PackedQLocalThreadCounters* counters)
 {
     const std::size_t K4d = support.channels.k4.size();
@@ -1463,12 +1453,12 @@ Range1D build_T2_panel_for_q_coherent_skeleton(
     const std::size_t L25 = support.l25.size();
     const std::size_t nk4 = static_cast<std::size_t>(q.rC.j_end - q.rC.j_begin);
 
-    for (std::size_t jb = 0; jb < nk4; ++jb) T2_ranges[jb] = empty_range_1d();
+    for (std::size_t jb = 0; jb < nk4; ++jb) L_ranges[jb] = empty_range_1d();
 
     Range1D panel_cover = empty_range_1d();
     for (const CoherentC1BoosterRowDesc& row : q.B4_rows) {
-        double* row_re = T2_re + row.local * L25;
-        double* row_im = T2_im + row.local * L25;
+        double* row_re = L_re + row.local * L25;
+        double* row_im = L_im + row.local * L25;
         qlocal_zero_complex_row(row_re, row_im, L25);
         Range1D row_range = empty_range_1d();
 
@@ -1488,24 +1478,24 @@ Range1D build_T2_panel_for_q_coherent_skeleton(
                                            r_T1.count());
             qlocal_cover_range_with_range(row_range, r_T1);
         }
-        T2_ranges[row.local] = row_range;
+        L_ranges[row.local] = row_range;
         if (!row_range.empty()) {
             qlocal_cover_range_with_range(panel_cover, row_range);
-            if (counters) ++counters->T2_rows_built;
+            if (counters) ++counters->L_rows_built;
         }
     }
     return panel_cover;
 }
 
-Range1D build_T4_panel_for_q_coherent_skeleton(
+Range1D build_R_panel_for_q_coherent_skeleton(
     const AmplitudeInputSupportPlan& support,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const PackedAmplitudeCoherentBoosters& B,
     const CoherentC1QBlockSkeleton& q,
-    double* B4PACK_RESTRICT T4_re,
-    double* B4PACK_RESTRICT T4_im,
-    Range1D* B4PACK_RESTRICT T4_ranges,
+    double* B4PACK_RESTRICT R_re,
+    double* B4PACK_RESTRICT R_im,
+    Range1D* B4PACK_RESTRICT R_ranges,
     PackedQLocalThreadCounters* counters)
 {
     const std::size_t K3d = support.channels.k3.size();
@@ -1513,47 +1503,47 @@ Range1D build_T4_panel_for_q_coherent_skeleton(
     const std::size_t L25 = support.l25.size();
     const std::size_t nk3 = static_cast<std::size_t>(q.rC.i_end - q.rC.i_begin);
 
-    for (std::size_t ib = 0; ib < nk3; ++ib) T4_ranges[ib] = empty_range_1d();
+    for (std::size_t ib = 0; ib < nk3; ++ib) R_ranges[ib] = empty_range_1d();
 
     Range1D panel_cover = empty_range_1d();
     for (const CoherentC1BoosterRowDesc& row : q.B3_rows) {
-        double* row_re = T4_re + row.local * L25;
-        double* row_im = T4_im + row.local * L25;
+        double* row_re = R_re + row.local * L25;
+        double* row_im = R_im + row.local * L25;
         qlocal_zero_complex_row(row_re, row_im, L25);
         Range1D row_range = empty_range_1d();
 
         const double* B3_re = B.B3.re_data() + row.range.offset;
         const double* B3_im = B.B3.im_data() + row.range.offset;
         for (std::size_t il23 = row.range.begin; il23 < row.range.end; ++il23) {
-            const std::size_t T3_block = idx3(il23, row.global, q.il24, K3d, L24);
-            const Range1D& r_T3 = T3_support.blocks[T3_block];
-            if (r_T3.empty()) continue;
+            const std::size_t T2_block = idx3(il23, row.global, q.il24, K3d, L24);
+            const Range1D& r_T2 = T2_support.blocks[T2_block];
+            if (r_T2.empty()) continue;
             const double ar = B3_re[il23 - row.range.begin];
             const double ai = B3_im[il23 - row.range.begin];
-            const double* src_re = T3_values.re_data() + r_T3.offset;
-            const double* src_im = T3_values.im_data() + r_T3.offset;
+            const double* src_re = T2_values.re_data() + r_T2.offset;
+            const double* src_im = T2_values.im_data() + r_T2.offset;
             qlocal_axpy_complex_to_complex(ar, ai, src_re, src_im,
-                                           row_re + r_T3.begin,
-                                           row_im + r_T3.begin,
-                                           r_T3.count());
-            qlocal_cover_range_with_range(row_range, r_T3);
+                                           row_re + r_T2.begin,
+                                           row_im + r_T2.begin,
+                                           r_T2.count());
+            qlocal_cover_range_with_range(row_range, r_T2);
         }
-        T4_ranges[row.local] = row_range;
+        R_ranges[row.local] = row_range;
         if (!row_range.empty()) {
             qlocal_cover_range_with_range(panel_cover, row_range);
-            if (counters) ++counters->T4_rows_built;
+            if (counters) ++counters->R_rows_built;
         }
     }
     return panel_cover;
 }
 
-b4utils::Complex64 contract_q_block_C_times_T2_dense_coherent_Cbase_skeleton(
+b4utils::Complex64 contract_q_block_C_times_L_dense_coherent_Cbase_skeleton(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const CoherentC1QBlockSkeleton& q,
     const double* B4PACK_RESTRICT C_base,
     PackedQLocalComplexThreadWorkspace& ws,
@@ -1563,75 +1553,75 @@ b4utils::Complex64 contract_q_block_C_times_T2_dense_coherent_Cbase_skeleton(
     const std::size_t nk3 = static_cast<std::size_t>(q.rC.i_end - q.rC.i_begin);
     const std::size_t nk4 = static_cast<std::size_t>(q.rC.j_end - q.rC.j_begin);
 
-    double* B4PACK_RESTRICT T2_re = ws.T2_re.data();
-    double* B4PACK_RESTRICT T2_im = ws.T2_im.data();
-    double* B4PACK_RESTRICT T4_re = ws.T4_re.data();
-    double* B4PACK_RESTRICT T4_im = ws.T4_im.data();
-    double* B4PACK_RESTRICT W_re  = ws.work_re.data();
-    double* B4PACK_RESTRICT W_im  = ws.work_im.data();
-    Range1D* B4PACK_RESTRICT T2_ranges = ws.T2_ranges.data();
-    Range1D* B4PACK_RESTRICT T4_ranges = ws.T4_ranges.data();
+    double* B4PACK_RESTRICT L_re = ws.L_re.data();
+    double* B4PACK_RESTRICT L_im = ws.L_im.data();
+    double* B4PACK_RESTRICT R_re = ws.R_re.data();
+    double* B4PACK_RESTRICT R_im = ws.R_im.data();
+    double* B4PACK_RESTRICT CL_re = ws.work_re.data();
+    double* B4PACK_RESTRICT CL_im = ws.work_im.data();
+    Range1D* B4PACK_RESTRICT L_ranges = ws.L_ranges.data();
+    Range1D* B4PACK_RESTRICT R_ranges = ws.R_ranges.data();
 
-    const Range1D T2_cover = build_T2_panel_for_q_coherent_skeleton(
-        support, T1_support, T1_values, B, q, T2_re, T2_im, T2_ranges, counters);
-    if (T2_cover.empty()) return {0.0, 0.0};
+    const Range1D L_cover = build_L_panel_for_q_coherent_skeleton(
+        support, T1_support, T1_values, B, q, L_re, L_im, L_ranges, counters);
+    if (L_cover.empty()) return {0.0, 0.0};
 
-    const Range1D T4_cover = build_T4_panel_for_q_coherent_skeleton(
-        support, T3_support, T3_values, B, q, T4_re, T4_im, T4_ranges, counters);
-    if (T4_cover.empty()) return {0.0, 0.0};
+    const Range1D R_cover = build_R_panel_for_q_coherent_skeleton(
+        support, T2_support, T2_values, B, q, R_re, R_im, R_ranges, counters);
+    if (R_cover.empty()) return {0.0, 0.0};
 
-    const Range1D active_cover = intersect_2_ranges(T2_cover, T4_cover);
+    const Range1D active_cover = intersect_2_ranges(L_cover, R_cover);
     if (active_cover.empty()) return {0.0, 0.0};
 
-    // Dense C*T2 hot path.  C_base is effectively dense in the measured cases,
+    // Dense C*L hot path.  C_base is effectively dense in the measured cases,
     // so do not branch on c==0.  Only the l25 interval that can survive the
-    // final T4 dot is projected, which avoids the old "work zero elems" tail.
+    // final R dot is projected, which avoids the old "work zero elems" tail.
     for (std::size_t ib = 0; ib < nk3; ++ib) {
-        qlocal_zero_complex_row(W_re + ib * L25 + active_cover.begin,
-                                W_im + ib * L25 + active_cover.begin,
+        qlocal_zero_complex_row(CL_re + ib * L25 + active_cover.begin,
+                                CL_im + ib * L25 + active_cover.begin,
                                 active_cover.count());
     }
 
     for (std::size_t jb = 0; jb < nk4; ++jb) {
-        const Range1D r_T2_active = intersect_2_ranges(T2_ranges[jb], active_cover);
-        if (r_T2_active.empty()) continue;
+        const Range1D r_L_active = intersect_2_ranges(L_ranges[jb], active_cover);
+        if (r_L_active.empty()) continue;
 
-        const double* B4PACK_RESTRICT row_re = T2_re + jb * L25;
-        const double* B4PACK_RESTRICT row_im = T2_im + jb * L25;
+        const double* B4PACK_RESTRICT row_re = L_re + jb * L25;
+        const double* B4PACK_RESTRICT row_im = L_im + jb * L25;
         const double* B4PACK_RESTRICT C_col  = C_base + nk3 * jb;
 
         for (std::size_t ib = 0; ib < nk3; ++ib) {
             const double c = C_col[ib];
             qlocal_axpy_real_to_complex(c,
-                                        row_re + r_T2_active.begin,
-                                        row_im + r_T2_active.begin,
-                                        W_re + ib * L25 + r_T2_active.begin,
-                                        W_im + ib * L25 + r_T2_active.begin,
-                                        r_T2_active.count());
+                                        row_re + r_L_active.begin,
+                                        row_im + r_L_active.begin,
+                                        CL_re + ib * L25 + r_L_active.begin,
+                                        CL_im + ib * L25 + r_L_active.begin,
+                                        r_L_active.count());
         }
     }
 
-    b4utils::Complex64 local{0.0, 0.0};
+    b4utils::Complex64 z{0.0, 0.0};
     for (std::size_t ib = 0; ib < nk3; ++ib) {
-        const Range1D r = intersect_2_ranges(active_cover, T4_ranges[ib]);
+        const Range1D r = intersect_2_ranges(active_cover, R_ranges[ib]);
         if (r.empty()) continue;
-        const b4utils::Complex64 z = qlocal_dot_complex_no_conj(
-            W_re  + ib * L25 + r.begin, W_im  + ib * L25 + r.begin,
-            T4_re + ib * L25 + r.begin, T4_im + ib * L25 + r.begin,
+        const b4utils::Complex64 row_dot = qlocal_dot_complex_no_conj(
+            CL_re  + ib * L25 + r.begin, CL_im  + ib * L25 + r.begin,
+            R_re + ib * L25 + r.begin, R_im + ib * L25 + r.begin,
             r.count());
-        local.re += z.re;
-        local.im += z.im;
+        z.re += row_dot.re;
+        z.im += row_dot.im;
     }
-    return local;
+    return z;
 }
 
-b4utils::Complex64 contract_q_block_Ct_times_T4_generic_coherent_Cbase_skeleton(
+b4utils::Complex64 contract_q_block_Ct_times_R_generic_coherent_Cbase_skeleton(
     const AmplitudeInputSupportPlan& support,
     const PackedAmplitudeCoherentBoosters& B,
     const RangeBlockSupport1D& T1_support,
     const b4utils::ComplexBuffer<>& T1_values,
-    const RangeBlockSupport1D& T3_support,
-    const b4utils::ComplexBuffer<>& T3_values,
+    const RangeBlockSupport1D& T2_support,
+    const b4utils::ComplexBuffer<>& T2_values,
     const CoherentC1QBlockSkeleton& q,
     const double* B4PACK_RESTRICT C_base,
     PackedQLocalComplexThreadWorkspace& ws,
@@ -1641,64 +1631,64 @@ b4utils::Complex64 contract_q_block_Ct_times_T4_generic_coherent_Cbase_skeleton(
     const std::size_t nk3 = static_cast<std::size_t>(q.rC.i_end - q.rC.i_begin);
     const std::size_t nk4 = static_cast<std::size_t>(q.rC.j_end - q.rC.j_begin);
 
-    double* B4PACK_RESTRICT T2_re = ws.T2_re.data();
-    double* B4PACK_RESTRICT T2_im = ws.T2_im.data();
-    double* B4PACK_RESTRICT T4_re = ws.T4_re.data();
-    double* B4PACK_RESTRICT T4_im = ws.T4_im.data();
-    double* B4PACK_RESTRICT W_re  = ws.work_re.data();
-    double* B4PACK_RESTRICT W_im  = ws.work_im.data();
-    Range1D* B4PACK_RESTRICT T2_ranges = ws.T2_ranges.data();
-    Range1D* B4PACK_RESTRICT T4_ranges = ws.T4_ranges.data();
+    double* B4PACK_RESTRICT L_re = ws.L_re.data();
+    double* B4PACK_RESTRICT L_im = ws.L_im.data();
+    double* B4PACK_RESTRICT R_re = ws.R_re.data();
+    double* B4PACK_RESTRICT R_im = ws.R_im.data();
+    double* B4PACK_RESTRICT D_R_re = ws.work_re.data();
+    double* B4PACK_RESTRICT D_R_im = ws.work_im.data();
+    Range1D* B4PACK_RESTRICT L_ranges = ws.L_ranges.data();
+    Range1D* B4PACK_RESTRICT R_ranges = ws.R_ranges.data();
 
-    const Range1D T4_cover = build_T4_panel_for_q_coherent_skeleton(
-        support, T3_support, T3_values, B, q, T4_re, T4_im, T4_ranges, counters);
-    if (T4_cover.empty()) return {0.0, 0.0};
+    const Range1D R_cover = build_R_panel_for_q_coherent_skeleton(
+        support, T2_support, T2_values, B, q, R_re, R_im, R_ranges, counters);
+    if (R_cover.empty()) return {0.0, 0.0};
 
-    const Range1D T2_cover = build_T2_panel_for_q_coherent_skeleton(
-        support, T1_support, T1_values, B, q, T2_re, T2_im, T2_ranges, counters);
-    if (T2_cover.empty()) return {0.0, 0.0};
+    const Range1D L_cover = build_L_panel_for_q_coherent_skeleton(
+        support, T1_support, T1_values, B, q, L_re, L_im, L_ranges, counters);
+    if (L_cover.empty()) return {0.0, 0.0};
 
-    const Range1D active_cover = intersect_2_ranges(T4_cover, T2_cover);
+    const Range1D active_cover = intersect_2_ranges(R_cover, L_cover);
     if (active_cover.empty()) return {0.0, 0.0};
 
-    // Rare fallback.  Keep the generic Ct*T4 layout, but still do not branch on
+    // Rare fallback.  Keep the generic Ct*R layout, but still do not branch on
     // c==0.  Also restrict projection to the l25 interval that can survive.
     for (std::size_t jb = 0; jb < nk4; ++jb) {
-        qlocal_zero_complex_row(W_re + jb * L25 + active_cover.begin,
-                                W_im + jb * L25 + active_cover.begin,
+        qlocal_zero_complex_row(D_R_re + jb * L25 + active_cover.begin,
+                                D_R_im + jb * L25 + active_cover.begin,
                                 active_cover.count());
     }
 
     for (std::size_t ib = 0; ib < nk3; ++ib) {
-        const Range1D r_T4_active = intersect_2_ranges(T4_ranges[ib], active_cover);
-        if (r_T4_active.empty()) continue;
+        const Range1D r_R_active = intersect_2_ranges(R_ranges[ib], active_cover);
+        if (r_R_active.empty()) continue;
 
-        const double* B4PACK_RESTRICT row_re = T4_re + ib * L25;
-        const double* B4PACK_RESTRICT row_im = T4_im + ib * L25;
+        const double* B4PACK_RESTRICT row_re = R_re + ib * L25;
+        const double* B4PACK_RESTRICT row_im = R_im + ib * L25;
 
         for (std::size_t jb = 0; jb < nk4; ++jb) {
             const double c = C_base[ib + nk3 * jb];
             qlocal_axpy_real_to_complex(c,
-                                        row_re + r_T4_active.begin,
-                                        row_im + r_T4_active.begin,
-                                        W_re + jb * L25 + r_T4_active.begin,
-                                        W_im + jb * L25 + r_T4_active.begin,
-                                        r_T4_active.count());
+                                        row_re + r_R_active.begin,
+                                        row_im + r_R_active.begin,
+                                        D_R_re + jb * L25 + r_R_active.begin,
+                                        D_R_im + jb * L25 + r_R_active.begin,
+                                        r_R_active.count());
         }
     }
 
-    b4utils::Complex64 local{0.0, 0.0};
+    b4utils::Complex64 z{0.0, 0.0};
     for (std::size_t jb = 0; jb < nk4; ++jb) {
-        const Range1D r = intersect_2_ranges(active_cover, T2_ranges[jb]);
+        const Range1D r = intersect_2_ranges(active_cover, L_ranges[jb]);
         if (r.empty()) continue;
-        const b4utils::Complex64 z = qlocal_dot_complex_no_conj(
-            T2_re + jb * L25 + r.begin, T2_im + jb * L25 + r.begin,
-            W_re  + jb * L25 + r.begin, W_im  + jb * L25 + r.begin,
+        const b4utils::Complex64 row_dot = qlocal_dot_complex_no_conj(
+            L_re + jb * L25 + r.begin, L_im + jb * L25 + r.begin,
+            D_R_re  + jb * L25 + r.begin, D_R_im  + jb * L25 + r.begin,
             r.count());
-        local.re += z.re;
-        local.im += z.im;
+        z.re += row_dot.re;
+        z.im += row_dot.im;
     }
-    return local;
+    return z;
 }
 
 void fill_T1_values_packed_slice_coherent_i1tile(
@@ -1810,7 +1800,7 @@ void fill_T1_values_packed_slice_coherent_i1tile(
 #endif
 }
 
-void fill_T3_values_packed_slice_coherent_i1tile(
+void fill_T2_values_packed_slice_coherent_i1tile(
     const AmplitudeInputSupportPlan& common,
     std::vector<CoherentC1TileLaneState>& lanes,
     const PackedAmplitudeSJTensors_HalfSjC& sj,
@@ -1828,7 +1818,7 @@ void fill_T3_values_packed_slice_coherent_i1tile(
     std::size_t active = 0;
     for (CoherentC1TileLaneState& lane : lanes) {
         if (!lane.active_for_x) continue;
-        lane.vws.T3.resize_discard(std::max<std::size_t>(1, static_cast<std::size_t>(lane.sws.T3.packed_values)));
+        lane.vws.T2.resize_discard(std::max<std::size_t>(1, static_cast<std::size_t>(lane.sws.T2.packed_values)));
         ++active;
     }
     if (active == 0) return;
@@ -1877,12 +1867,12 @@ void fill_T3_values_packed_slice_coherent_i1tile(
             for (std::size_t l = 0; l < tile; ++l) {
                 CoherentC1TileLaneState& lane = lanes[l];
                 if (!lane.active_for_x) continue;
-                const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
-                const Range1D& r_out = lane.sws.T3.blocks[T3_block];
+                const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
+                const Range1D& r_out = lane.sws.T2.blocks[T2_block];
                 if (r_out.empty()) continue;
 
-                double* B4PACK_RESTRICT out_re = lane.vws.T3.re_data() + r_out.offset;
-                double* B4PACK_RESTRICT out_im = lane.vws.T3.im_data() + r_out.offset;
+                double* B4PACK_RESTRICT out_re = lane.vws.T2.re_data() + r_out.offset;
+                double* B4PACK_RESTRICT out_im = lane.vws.T2.im_data() + r_out.offset;
                 const std::size_t n_out = r_out.count();
                 qlocal_zero_complex_row(out_re, out_im, n_out);
                 if (r_sjD.empty()) continue;
@@ -1932,7 +1922,7 @@ std::size_t coherent_C1_tile_build_T_values_for_x(
     for (CoherentC1TileLaneState& lane : lanes) {
         lane.active_for_x = coherent_C1_i1_x_valid(support, lane.ia, ix);
         if (lane.active_for_x) {
-            if (lane.sws.T1.blocks.empty() || lane.sws.T3.blocks.empty()) {
+            if (lane.sws.T1.blocks.empty() || lane.sws.T2.blocks.empty()) {
                 initialize_qlocal_support_workspace_from_common(support.common, lane.sws);
             }
             ++active;
@@ -1943,12 +1933,12 @@ std::size_t coherent_C1_tile_build_T_values_for_x(
     auto build_supports = [&]() {
         for (CoherentC1TileLaneState& lane : lanes) {
             if (!lane.active_for_x) continue;
-            if (order == WingExecutionOrder::LeftThenRight) {
-                build_T3_support_qlocal_slice_coherent_lane_into(support.common, lane.sjE, ix, lane.sws.T3, opt);
+            if (order == WingExecutionOrder::T2ThenT1) {
+                build_T2_support_qlocal_slice_coherent_lane_into(support.common, lane.sjE, ix, lane.sws.T2, opt);
                 build_T1_support_qlocal_slice_coherent_lane_into(support.common, lane.sjA, ix, lane.sws.T1, opt);
             } else {
                 build_T1_support_qlocal_slice_coherent_lane_into(support.common, lane.sjA, ix, lane.sws.T1, opt);
-                build_T3_support_qlocal_slice_coherent_lane_into(support.common, lane.sjE, ix, lane.sws.T3, opt);
+                build_T2_support_qlocal_slice_coherent_lane_into(support.common, lane.sjE, ix, lane.sws.T2, opt);
             }
         }
     };
@@ -1956,24 +1946,24 @@ std::size_t coherent_C1_tile_build_T_values_for_x(
     build_supports();
 
     if (active > 1) {
-        if (order == WingExecutionOrder::LeftThenRight) {
-            fill_T3_values_packed_slice_coherent_i1tile(support.common, lanes, sj, B, ix, opt);
+        if (order == WingExecutionOrder::T2ThenT1) {
+            fill_T2_values_packed_slice_coherent_i1tile(support.common, lanes, sj, B, ix, opt);
             fill_T1_values_packed_slice_coherent_i1tile(support.common, lanes, sj, B, ix, opt);
         } else {
             fill_T1_values_packed_slice_coherent_i1tile(support.common, lanes, sj, B, ix, opt);
-            fill_T3_values_packed_slice_coherent_i1tile(support.common, lanes, sj, B, ix, opt);
+            fill_T2_values_packed_slice_coherent_i1tile(support.common, lanes, sj, B, ix, opt);
         }
         return active;
     }
 
     for (CoherentC1TileLaneState& lane : lanes) {
         if (!lane.active_for_x) continue;
-        if (order == WingExecutionOrder::LeftThenRight) {
-            fill_T3_values_packed_slice_coherent_lane(support.common, lane.sjE, sj, B, lane.sws.T3, ix, lane.vws.T3, opt);
+        if (order == WingExecutionOrder::T2ThenT1) {
+            fill_T2_values_packed_slice_coherent_lane(support.common, lane.sjE, sj, B, lane.sws.T2, ix, lane.vws.T2, opt);
             fill_T1_values_packed_slice_coherent_lane(support.common, lane.sjA, sj, B, lane.sws.T1, ix, lane.vws.T1, opt);
         } else {
             fill_T1_values_packed_slice_coherent_lane(support.common, lane.sjA, sj, B, lane.sws.T1, ix, lane.vws.T1, opt);
-            fill_T3_values_packed_slice_coherent_lane(support.common, lane.sjE, sj, B, lane.sws.T3, ix, lane.vws.T3, opt);
+            fill_T2_values_packed_slice_coherent_lane(support.common, lane.sjE, sj, B, lane.sws.T2, ix, lane.vws.T2, opt);
         }
     }
     return active;
@@ -1984,12 +1974,12 @@ std::uint64_t coherent_C1_resident_lane_workspace_estimate_bytes(
     std::size_t active_i1)
 {
     // Shallow resident lanes no longer deep-copy support.common.  Each lane owns
-    // only the two fixed-i1 wing block views sjA/sjE plus T1/T3 support metadata
+    // only the two fixed-i1 wing block views sjA/sjE plus T1/T2 support metadata
     // and value workspaces.  The large common supports stay shared in
     // support.common.  This keeps the resident-fast path viable for large cases.
     const std::uint64_t T_support_metadata = coherent_C1_per_lane_T_support_metadata_bytes(support);
 
-    // The resident path retains split-complex T1/T3 values for every i1 lane.
+    // The resident path retains split-complex T1/T2 values for every i1 lane.
     // They do not exist yet when this preflight runs, so use the exact dense
     // upper bound implied by the block grids and the l25 output extent.
     const auto& ch = support.common.channels;
@@ -2002,10 +1992,10 @@ std::uint64_t coherent_C1_resident_lane_workspace_estimate_bytes(
     const std::uint64_t K4d = static_cast<std::uint64_t>(ch.k4.size());
     const std::uint64_t max_T1_values = xqslab_sat_mul_u64(
         xqslab_sat_mul_u64(xqslab_sat_mul_u64(L45, K4d), L35), L25);
-    const std::uint64_t max_T3_values = xqslab_sat_mul_u64(
+    const std::uint64_t max_T2_values = xqslab_sat_mul_u64(
         xqslab_sat_mul_u64(xqslab_sat_mul_u64(L23, K3d), L24), L25);
     const std::uint64_t complex_T_values = xqslab_sat_mul_u64(
-        xqslab_sat_add_u64(max_T1_values, max_T3_values),
+        xqslab_sat_add_u64(max_T1_values, max_T2_values),
         2ull * static_cast<std::uint64_t>(sizeof(double)));
 
     const std::uint64_t X = static_cast<std::uint64_t>(support.coherent_channels.xvals.size());
@@ -2130,7 +2120,7 @@ void coherent_C1_contract_qlocal_skeletons_tile(
                 const b4utils::Complex64 z = contract_q_block_streamed_adaptive_coherent_Cbase_skeleton(
                     common, sj, B,
                     lanes[l].sws.T1, lanes[l].vws.T1,
-                    lanes[l].sws.T3, lanes[l].vws.T3,
+                    lanes[l].sws.T2, lanes[l].vws.T2,
                     q, Cbase, ws_scalar, nullptr);
                 local_re[l] += z.re;
                 local_im[l] += z.im;
@@ -2149,8 +2139,8 @@ void coherent_C1_contract_qlocal_skeletons_tile(
     }
 
     for (std::size_t l = 0; l < tile; ++l) {
-        lanes[l].amplitude.re += total_re[l];
-        lanes[l].amplitude.im += total_im[l];
+        lanes[l].g_i1.re += total_re[l];
+        lanes[l].g_i1.im += total_im[l];
     }
 }
 
@@ -2170,8 +2160,8 @@ std::uint64_t coherent_C1_estimate_i1_tile_per_thread_scratch_bytes(
 
     // Even though the stable scalar q path reuses one actual q workspace, the
     // *useful cache footprint* of a larger tile still scales with tile because
-    // its T1/T3 lane state, ranges, lane loop metadata, and builder scratch all
-    // compete with the same C/T2/T4 panels.  The tile=31 benchmark proved that
+    // its T1/T2 lane state, ranges, lane loop metadata, and builder scratch all
+    // compete with the same C/L/R panels.  The tile=31 benchmark proved that
     // malloc-size is the wrong model.  Model residency, not mere allocation.
     const std::uint64_t q_lane_bytes =
         6ull * q_elems * static_cast<std::uint64_t>(sizeof(double)) +
@@ -2300,7 +2290,7 @@ b4utils::Complex64 coherent_C1_contract_qlocal_skeletons_flat_scalar_weighted(
             const b4utils::Complex64 z = contract_q_block_streamed_adaptive_coherent_Cbase_skeleton(
                 common, sj, B,
                 lane.sws.T1, lane.vws.T1,
-                lane.sws.T3, lane.vws.T3,
+                lane.sws.T2, lane.vws.T2,
                 q, Cbase, ws, nullptr);
 
             const b4utils::Complex64 c = lane.coeff;
@@ -2379,7 +2369,7 @@ b4utils::Complex64 coherent_C1_contract_qlocal_skeletons_tile_weighted(
                 const b4utils::Complex64 z = contract_q_block_streamed_adaptive_coherent_Cbase_skeleton(
                     common, sj, B,
                     lanes[l].sws.T1, lanes[l].vws.T1,
-                    lanes[l].sws.T3, lanes[l].vws.T3,
+                    lanes[l].sws.T2, lanes[l].vws.T2,
                     q, Cbase, ws_scalar, nullptr);
                 const b4utils::Complex64 c = lanes[l].coeff;
                 const double ar = z.re;
@@ -2422,11 +2412,11 @@ void coherent_C1_print_tile_group_memory(std::ostream* log,
             if (lane.active_for_x) ++lanes_active;
             if (!lane.active_for_x) continue;
             T_values_capacity = xqslab_sat_add_u64(T_values_capacity, static_cast<std::uint64_t>(lane.vws.T1.capacity_bytes()));
-            T_values_capacity = xqslab_sat_add_u64(T_values_capacity, static_cast<std::uint64_t>(lane.vws.T3.capacity_bytes()));
+            T_values_capacity = xqslab_sat_add_u64(T_values_capacity, static_cast<std::uint64_t>(lane.vws.T2.capacity_bytes()));
             T_support_model = xqslab_sat_add_u64(T_support_model, lane.sws.T1.payload_bytes());
-            T_support_model = xqslab_sat_add_u64(T_support_model, lane.sws.T3.payload_bytes());
+            T_support_model = xqslab_sat_add_u64(T_support_model, lane.sws.T2.payload_bytes());
             T_support_model = xqslab_sat_add_u64(T_support_model, lane.sws.T1.metadata_bytes());
-            T_support_model = xqslab_sat_add_u64(T_support_model, lane.sws.T3.metadata_bytes());
+            T_support_model = xqslab_sat_add_u64(T_support_model, lane.sws.T2.metadata_bytes());
         }
     }
 
@@ -2567,9 +2557,9 @@ void coherent_C1_accumulate_shared_support_contraction_streamed_i1_tiles(
                 for (const CoherentC1TileLaneState& lane : lanes) {
                     if (!lane.active_for_x) continue;
                     const b4utils::Complex64 c = lane.coeff;
-                    const b4utils::Complex64 a_amp = lane.amplitude;
-                    result.amplitude.re += c.re * a_amp.re - c.im * a_amp.im;
-                    result.amplitude.im += c.re * a_amp.im + c.im * a_amp.re;
+                    const b4utils::Complex64 g_i1 = lane.g_i1;
+                    result.amplitude.re += c.re * g_i1.re - c.im * g_i1.im;
+                    result.amplitude.im += c.re * g_i1.im + c.im * g_i1.re;
                 }
                 result.c1_accum_seconds += std::chrono::duration<double>(clock::now() - ca0).count();
             }
@@ -2641,7 +2631,7 @@ void coherent_C1_accumulate_shared_support_contraction(
              << " T-build=tiled"
              << " q-batch=off(stable-scalar)"
              << " flat-q=" << (accumulate_C1_inside_q ? "on" : "off")
-             << " dense-C=nocheck C*T2-specialized"
+             << " dense-C=nocheck C*L-specialized"
              << " C1-accum=" << (accumulate_C1_inside_q ? "inside-q" : "final") << "\n";
     }
     if (log && opt.print_x_mask) {
@@ -2656,7 +2646,7 @@ void coherent_C1_accumulate_shared_support_contraction(
     PackedContractionOptions T_build_options = contraction_options;
 
     // Build i1 tiles once, then keep x as the outer loop.  sjB/sjC/sjD are
-    // shared per x, and T1/T3 construction can reuse B5/sjB and B2/sjD loops
+    // shared per x, and T1/T2 construction can reuse B5/sjB and B2/sjD loops
     // across the lanes in a tile.  A tiny triumph over the previous loop order.
     std::vector<std::vector<CoherentC1TileLaneState>> tile_groups;
     tile_groups.reserve((I1 + tile_size - 1) / tile_size);
@@ -2678,7 +2668,7 @@ void coherent_C1_accumulate_shared_support_contraction(
             : 0;
         const bool debug_this_x = (log && opt.print_memory && opt.print_rss && ix < opt.rss_debug_first_x);
         if (debug_this_x) {
-            coherent_C1_print_memory_snapshot(log, "before T1/T3 build for x");
+            coherent_C1_print_memory_snapshot(log, "before T1/T2 build for x");
         }
         std::size_t active_for_x_total = 0;
         for (auto& lanes : tile_groups) {
@@ -2690,8 +2680,8 @@ void coherent_C1_accumulate_shared_support_contraction(
             result.i1_x_pairs_processed += static_cast<std::uint64_t>(active_lanes);
         }
         if (debug_this_x) {
-            coherent_C1_print_tile_group_memory(log, "after T1/T3 build for x", tile_groups);
-            coherent_C1_print_memory_snapshot(log, "after T1/T3 build for x");
+            coherent_C1_print_tile_group_memory(log, "after T1/T2 build for x", tile_groups);
+            coherent_C1_print_memory_snapshot(log, "after T1/T2 build for x");
         }
         if (active_for_x_total == 0) {
             coherent_C1_progress_advance(opt, progress_units);
@@ -2747,15 +2737,15 @@ void coherent_C1_accumulate_shared_support_contraction(
         for (const auto& lanes : tile_groups) {
             for (const CoherentC1TileLaneState& lane : lanes) {
                 const b4utils::Complex64 c = lane.coeff;
-                const b4utils::Complex64 a_amp = lane.amplitude;
-                result.amplitude.re += c.re * a_amp.re - c.im * a_amp.im;
-                result.amplitude.im += c.re * a_amp.im + c.im * a_amp.re;
+                const b4utils::Complex64 g_i1 = lane.g_i1;
+                result.amplitude.re += c.re * g_i1.re - c.im * g_i1.im;
+                result.amplitude.im += c.re * g_i1.im + c.im * g_i1.re;
 
                 if (log && opt.print_i1_timing) {
                     *log << "[coherent C1:shared] i1=" << lane.Di1
                          << " C1=(" << c.re << ", " << c.im << ")\n"
                          << "  A(i1)=(" << std::scientific << std::setprecision(17)
-                         << a_amp.re << ", " << a_amp.im << ") cumulative=("
+                         << g_i1.re << ", " << g_i1.im << ") cumulative=("
                          << result.amplitude.re << ", " << result.amplitude.im << ")"
                          << std::fixed << std::setprecision(6) << "\n";
                 }

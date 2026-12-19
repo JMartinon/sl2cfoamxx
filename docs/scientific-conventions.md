@@ -17,7 +17,13 @@ All four APIs use the same scientific conventions:
   Symmetry-compressed storage packs triangular panels while preserving logical
   indexing; its physical buffer is not an ordinary dense array. Expand it when
   a canonical dense array is needed.
-- `Dl` is the nonnegative shell cutoff. The Barbero-Immirzi parameter `gamma`
+- `Dl` is the nonnegative virtual-spin truncation $\Delta\ell$ in **unit
+  increments of physical spin**. For example, `Dl=2` allows the doubled
+  labels `2j`, `2j+2` and `2j+4` on each of the six independent edges among
+  tetrahedra 2 through 5. The four links to tetrahedron 1 remain fixed.
+  Each booster thus has three varying lifts, each at most $\Delta\ell$.
+  The $3^6$ virtual-spin choices precede the sums over $k_2,\dots,k_5$ and
+  the recoupling spin $x$. The Barbero-Immirzi parameter `gamma`
   must be finite and `≥0`; negative values are rejected before computation.
 - Boundary angles are 20 `(theta, phi)` pairs in radians. Their order is
   listed below; normals `n_ab` and `n_ba` belong to different local frames.
@@ -43,7 +49,7 @@ it does not select a different model or guarantee closure for arbitrary spins.
 Each API guide shows how to use a preset and make an editable copy.
 
 The public API checks nonnegative labels, parity, admissibility, supported
-cutoffs, and finite angles. Invalid scientific inputs raise
+truncations, and finite angles. Invalid scientific inputs raise
 `std::invalid_argument` in C++, `ValueError` in Python, and `ArgumentError` in Julia.
 Mathematica returns a structured `Failure` that can be checked with `FailureQ`.
 See the
@@ -64,6 +70,17 @@ no silent GPU-to-CPU fallback. `backend_available()`, `build_info()`, and
 `cuda_device_info()` expose the loaded library and available hardware.
 Mathematica uses capitalized names such as `ComputeFullTensor`,
 `BackendAvailableQ`, `BuildInfo`, and `CUDADeviceInfo`.
+
+## Numerical conventions
+
+The default simplicity map uses $\rho=\gamma j$. The alternative
+`gamma_j_p1` uses $\rho=\gamma(j+1)$. Use the same choice across
+vertices of a calculation. The library returns the finite sum at the
+requested truncation. The [shared Gauss rule](../.documentation/theory/boosters.md)
+uses a degree bound for each spectral sector. Raising `Dl` changes the
+virtual-spin domain and can also change the rule. The self-energy tail
+extrapolation in the [paper analysis](../.paper/self-energy/README.md)
+is a separate operation.
 
 ## Supplied boundary coefficients
 

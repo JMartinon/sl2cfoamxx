@@ -1,0 +1,51 @@
+% Direct integer-lambda samples at Delta ell = 20. Vertical coordinates are percentages.
+% Each reference is a straight segment in logarithmic coordinates, fixed at the last marker.
+\begingroup
+\definecolor{rmsOne}{HTML}{D55E00}
+\definecolor{rmsTwo}{HTML}{5B2A86}
+\begin{tikzpicture}
+\begin{groupplot}[
+ group style={group size=2 by 1,horizontal sep=1.15cm},
+ width=.398\textwidth,height=4.35cm,scale only axis,
+ xmode=log,ymode=log,log basis x=10,log basis y=10,
+ xmin=23.5,xmax=91,ymin=.18,ymax=45,
+ xtick={25,30,40,50,60,70,80},xticklabels={25,30,40,50,60,70,80},
+ ytick={.2,.5,1,2,5,10,20,40},yticklabels={0.2,0.5,1,2,5,10,20,40},
+ xlabel={$\bar\lambda$},title style={font=\small},
+ tick label style={font=\scriptsize},label style={font=\small},
+ axis line style={black!55},tick style={black!55},grid=major,
+ major grid style={black!10},minor tick num=0,minor xtick={},minor ytick={},
+ scaled ticks=false,
+ ]
+\nextgroupplot[title={$\gamma=1.2$},ylabel={Normalized RMS discrepancy (\%)}]
+ \addplot[black,dashed,line width=.75pt,no marks] coordinates {@@gamma1p2-line-1@@}
+   node[pos=1,anchor=west,xshift=1pt,font=\scriptsize] {$-1$};
+ \addplot[rmsOne,dashed,line width=.75pt,no marks] coordinates {@@gamma1p2-line-2@@}
+   node[pos=1,anchor=west,xshift=1pt,font=\scriptsize] {$-2$};
+ \addplot[rmsTwo,dashed,line width=.75pt,no marks] coordinates {@@gamma1p2-line-3@@}
+   node[pos=1,anchor=west,xshift=1pt,font=\scriptsize] {$-3$};
+ \addplot[black,only marks,mark=*,mark size=1.85pt] coordinates {@@gamma1p2-points-1@@};
+ \addplot[rmsOne,only marks,mark=square*,mark size=1.72pt] coordinates {@@gamma1p2-points-2@@};
+ \addplot[rmsTwo,only marks,mark=triangle*,mark size=2.45pt] coordinates {@@gamma1p2-points-3@@};
+\nextgroupplot[title={$\gamma=2$}]
+ \addplot[black,dashed,line width=.75pt,no marks] coordinates {@@gamma2-line-1@@}
+   node[pos=1,anchor=west,xshift=1pt,font=\scriptsize] {$-1$};
+ \addplot[rmsOne,dashed,line width=.75pt,no marks] coordinates {@@gamma2-line-2@@}
+   node[pos=1,anchor=west,xshift=1pt,font=\scriptsize] {$-2$};
+ \addplot[rmsTwo,dashed,line width=.75pt,no marks] coordinates {@@gamma2-line-3@@}
+   node[pos=1,anchor=west,xshift=1pt,font=\scriptsize] {$-3$};
+ \addplot[black,only marks,mark=*,mark size=1.85pt] coordinates {@@gamma2-points-1@@};
+ \addplot[rmsOne,only marks,mark=square*,mark size=1.72pt] coordinates {@@gamma2-points-2@@};
+ \addplot[rmsTwo,only marks,mark=triangle*,mark size=2.45pt] coordinates {@@gamma2-points-3@@};
+\end{groupplot}
+\path (group c1r1.south west) -- (group c2r1.south east)
+ node[midway,below=1.05cm] {\begin{tikzpicture}[baseline=-.5ex]
+  \fill (0,0) circle[radius=1.85pt];
+  \node[anchor=west,font=\small] at(.1,0){LO};
+  \fill[rmsOne] (1.52,0) ++(-1.72pt,-1.72pt) rectangle ++(3.44pt,3.44pt);
+  \node[anchor=west,font=\small] at(1.62,0){LO + NLO};
+  \fill[rmsTwo] (4.16,0) ++(90:2.8pt) -- ++(-60:4.20pt) -- ++(180:4.20pt) -- cycle;
+  \node[anchor=west,font=\small] at(4.26,0){LO + NLO + NNLO};
+ \end{tikzpicture}};
+\end{tikzpicture}
+\endgroup

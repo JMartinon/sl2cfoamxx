@@ -97,10 +97,10 @@ __global__ void pack_sjB_for_fused_q_slab_kernel(
 constexpr unsigned fused_q_slab_t_tile = 8;
 
 // Direct-complex pointwise operand used by the production cuTENSOR X2 stage.
-// H[k,u,i,p] = sjD[i,k,u,q] * B2[k,p,u,q], with k contiguous.
-__global__ void build_q_slab_h_complex_kernel(
+// X1[k,u,i,p] = sjD[i,k,u,q] * B2[k,p,u,q], with k contiguous.
+__global__ void build_q_slab_x1_complex_kernel(
     const double *__restrict__ sjD, const cuDoubleComplex *__restrict__ B2,
-    cuDoubleComplex *__restrict__ H, std::uint64_t q, std::uint64_t I,
+    cuDoubleComplex *__restrict__ X1, std::uint64_t q, std::uint64_t I,
     std::uint64_t K, std::uint64_t P, std::uint64_t U) {
   const std::uint64_t total = K * U * I * P;
   for (std::uint64_t linear =
@@ -116,7 +116,7 @@ __global__ void build_q_slab_h_complex_kernel(
     const std::uint64_t p = rem / I;
     const double d = sjD[i + I * (k + K * (u + U * q))];
     const cuDoubleComplex b = B2[k + K * (p + P * (u + U * q))];
-    H[linear] = make_cuDoubleComplex(d * b.x, d * b.y);
+    X1[linear] = make_cuDoubleComplex(d * b.x, d * b.y);
   }
 }
 __global__ void

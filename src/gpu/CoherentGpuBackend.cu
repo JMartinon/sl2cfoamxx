@@ -327,7 +327,7 @@ struct QSlabSupportTailArguments {
   const double *booster5_re = nullptr;
   const double *booster5_im = nullptr;
   const double *sjB_packed = nullptr;
-  const cuDoubleComplex *k4 = nullptr;
+  const cuDoubleComplex *booster4 = nullptr;
   cuDoubleComplex *partials = nullptr;
   const SupportIndexRange *i_ranges_by_z = nullptr;
   const SupportIndexRange *j_ranges_by_z = nullptr;
@@ -355,7 +355,7 @@ struct QSlabSupportTailArguments {
 cudaError_t launch_q_slab_support_tail(const QSlabSupportTailArguments &a,
                                        cudaStream_t stream) noexcept {
   if (a.x4_re == nullptr || a.x4_im == nullptr || a.booster5_re == nullptr ||
-      a.booster5_im == nullptr || a.sjB_packed == nullptr || a.k4 == nullptr ||
+      a.booster5_im == nullptr || a.sjB_packed == nullptr || a.booster4 == nullptr ||
       a.partials == nullptr || a.i_ranges_by_z == nullptr ||
       a.j_ranges_by_z == nullptr || a.p_ranges_by_v == nullptr ||
       a.v_x_active == nullptr || a.Rt == 0 || a.V == 0 || a.J == 0 ||
@@ -373,7 +373,7 @@ cudaError_t launch_q_slab_support_tail(const QSlabSupportTailArguments &a,
                                         fused_q_slab_t_tile));
   support_q_slab_tail_partials_kernel<<<
       grid, dim3(32, 1, 1), 2 * 32 * fused_q_slab_t_tile * sizeof(double),
-      stream>>>(a.x4_re, a.x4_im, a.booster5_re, a.booster5_im, a.sjB_packed, a.k4,
+      stream>>>(a.x4_re, a.x4_im, a.booster5_re, a.booster5_im, a.sjB_packed, a.booster4,
                 a.partials, a.i_ranges_by_z, a.j_ranges_by_z, a.p_ranges_by_v,
                 a.v_x_active, a.Dk4_first, a.Dk5_first, a.Dj14, a.Dj35, a.Dj45,
                 a.q, a.r_begin, a.Rt, a.V, a.J, a.Rdim, a.P, a.S, a.T,
@@ -390,14 +390,14 @@ struct QSlabShape {
   std::uint64_t SV = 0;
   std::uint64_t r_tiles = 0;
   std::uint64_t nB5 = 0;
-  std::uint64_t nH = 0;
+  std::uint64_t nX1 = 0;
   std::uint64_t nX2 = 0;
   std::uint64_t nX3 = 0;
   std::uint64_t nX4 = 0;
   std::uint64_t nC = 0;
   std::uint64_t nPartials = 0;
   std::uint64_t nBlockSums = 0;
-  std::uint64_t nOutputs = 0;
+  std::uint64_t nWxTiles = 0;
   std::uint64_t nSjBpacked = 0;
   std::uint64_t nSupportV = 0;
 };
@@ -416,7 +416,7 @@ inline QSlabShape make_q_slab_shape(const DenseCoherentDimensions &d,
   s.SV = product("q-slab S*V", d.l35, d.k5);
   s.r_tiles = 1 + (d.l34 - 1) / Rt;
   s.nB5 = product("q-slab B5 pack", d.k5, d.l25, d.l45, d.l35);
-  s.nH = product("q-slab H", d.k2, d.l23, d.k3, d.l25);
+  s.nX1 = product("q-slab X1", d.k2, d.l23, d.k3, d.l25);
   s.nX2 = product("q-slab X2", d.k5, d.l25, d.l23, d.k3);
   s.nX3 = product("q-slab X3", s.VP, d.k3, s.Z);
   s.nX4 = product("q-slab X4", d.k4, s.Z, s.VP);
@@ -427,7 +427,7 @@ inline QSlabShape make_q_slab_shape(const DenseCoherentDimensions &d,
   s.nPartials =
       product("q-slab fused CTA partials", jr_tiles, b_tiles, t_tiles);
   s.nBlockSums = std::min(q_slab_fused_reduce_blocks, s.nPartials);
-  s.nOutputs = product("q-slab outputs", d.l24, s.r_tiles);
+  s.nWxTiles = product("q-slab outputs", d.l24, s.r_tiles);
   s.nSjBpacked = product("q-slab packed sjB", d.k4, s.SV, d.l45);
   s.nSupportV = d.k5;
   return s;
@@ -474,8 +474,8 @@ inline std::uint64_t q_slab_peak_bytes(std::uint64_t persistent_base_bytes,
   std::uint64_t dynamic = booster5_bytes;
   dynamic =
       checked_add(dynamic,
-                  checked_mul(checked_add(checked_add(s.nH, s.nX2, "H+X2"),
-                                          s.nX3, "H+X2+X3"),
+                  checked_mul(checked_add(checked_add(s.nX1, s.nX2, "X1+X2"),
+                                          s.nX3, "X1+X2+X3"),
                               sizeof(cuDoubleComplex), "q-slab middle bytes"),
                   "q-slab dynamic bytes");
   const std::uint64_t per_slot_complex =
@@ -506,7 +506,7 @@ inline std::uint64_t q_slab_peak_bytes(std::uint64_t persistent_base_bytes,
       "q-slab dynamic bytes");
   dynamic = checked_add(
       dynamic,
-      checked_mul(s.nOutputs, sizeof(cuDoubleComplex), "q-slab output bytes"),
+      checked_mul(s.nWxTiles, sizeof(cuDoubleComplex), "q-slab output bytes"),
       "q-slab dynamic bytes");
   dynamic = checked_add(dynamic, options.cutensor_workspace_bytes,
                         "q-slab cuTENSOR workspace cap");
@@ -556,10 +556,14 @@ private:
     std::unique_ptr<BinaryPlan> x3;
   };
 
+  // Section 6, coherent GPU tree. K sums i1 once per x. For q = l24,
+  // X1 = sjD * B2, then X2 sums K * X1 over k2. Each tile of r = l34
+  // reuses X2. X3 sums X2 * B3 over l23 and X4 sums sjC * X3 over k3.
+  // B2 through B5 are the complex projected boosters.
   struct QSlabWorkspace {
     DeviceBuffer<double> B5packed;
     DeviceBuffer<double> sjBpacked;
-    DeviceBuffer<cuDoubleComplex> H;
+    DeviceBuffer<cuDoubleComplex> X1;
     DeviceBuffer<cuDoubleComplex> X2;
     DeviceBuffer<cuDoubleComplex> X3;
     std::array<DeviceBuffer<double>, maximum_pipeline_slots> C;
@@ -573,7 +577,9 @@ private:
     std::array<DeviceBuffer<cuDoubleComplex>, maximum_pipeline_slots> partials;
     std::array<DeviceBuffer<cuDoubleComplex>, maximum_pipeline_slots>
         block_sums;
-    DeviceBuffer<cuDoubleComplex> outputs;
+    // The fused tail reduces X4 * B5 * sjB * B4 directly. Each entry
+    // holds the sum of W_x(q,r) over one r tile at a fixed q.
+    DeviceBuffer<cuDoubleComplex> W_x_tiles;
     DeviceBuffer<std::uint8_t> cutensor_workspace;
 
     explicit QSlabWorkspace(const QSlabShape &shape)
@@ -583,7 +589,7 @@ private:
     void allocate_steady(const QSlabShape &shape, std::size_t slots,
                          std::uint64_t workspace_bytes) {
       sjBpacked.allocate(as_size(shape.nSjBpacked, "packed sjB"));
-      H.allocate(as_size(shape.nH, "q-slab H"));
+      X1.allocate(as_size(shape.nX1, "q-slab X1"));
       X2.allocate(as_size(shape.nX2, "q-slab X2"));
       X3.allocate(as_size(shape.nX3, "q-slab X3"));
       for (std::size_t slot = 0; slot < slots; ++slot) {
@@ -596,7 +602,7 @@ private:
       }
       p_ranges.allocate(as_size(shape.nSupportV, "support p ranges"));
       v_active.allocate(as_size(shape.nSupportV, "support active flags"));
-      outputs.allocate(as_size(shape.nOutputs, "q-slab outputs"));
+      W_x_tiles.allocate(as_size(shape.nWxTiles, "q-slab outputs"));
       cutensor_workspace.allocate(
           as_size(workspace_bytes, "cuTENSOR workspace"));
     }
@@ -612,9 +618,9 @@ private:
   void initialize_workspace();
 
   [[nodiscard]] TensorSpec cutensor_k_spec() const;
-  [[nodiscard]] TensorSpec cutensor_h_spec() const;
+  [[nodiscard]] TensorSpec cutensor_x1_spec() const;
   [[nodiscard]] TensorSpec cutensor_x2_spec() const;
-  [[nodiscard]] TensorSpec cutensor_k3_tile_spec(std::uint64_t Rt) const;
+  [[nodiscard]] TensorSpec cutensor_b3_tile_spec(std::uint64_t Rt) const;
   [[nodiscard]] TensorSpec cutensor_x3_spec(std::uint64_t Rt) const;
   [[nodiscard]] TilePlans &tile_plans(std::uint64_t Rt);
   void add_plan_metrics(const coherent_cutensor_detail::PlanMetrics &metrics);
@@ -679,7 +685,7 @@ private:
   DeviceBuffer<cuDoubleComplex> K_;
   std::unique_ptr<QSlabShape> shape_;
   std::unique_ptr<QSlabWorkspace> workspace_;
-  std::vector<cuDoubleComplex> host_outputs_;
+  std::vector<cuDoubleComplex> host_W_x_tiles_;
 };
 
 // Device-recurrence validation and launch planning.
@@ -1094,7 +1100,7 @@ TensorSpec DeviceContraction::cutensor_k_spec() const {
                     cutensor_compat::kComplex64};
 }
 
-TensorSpec DeviceContraction::cutensor_h_spec() const {
+TensorSpec DeviceContraction::cutensor_x1_spec() const {
   return TensorSpec{
       {static_cast<std::int64_t>(dims_.k2),
        static_cast<std::int64_t>(dims_.l23),
@@ -1120,7 +1126,7 @@ TensorSpec DeviceContraction::cutensor_x2_spec() const {
                     cutensor_compat::kComplex64};
 }
 
-TensorSpec DeviceContraction::cutensor_k3_tile_spec(std::uint64_t Rt) const {
+TensorSpec DeviceContraction::cutensor_b3_tile_spec(std::uint64_t Rt) const {
   return TensorSpec{
       {static_cast<std::int64_t>(dims_.k3),
        static_cast<std::int64_t>(dims_.l23), static_cast<std::int64_t>(Rt),
@@ -1155,7 +1161,7 @@ void DeviceContraction::add_plan_metrics(
 void DeviceContraction::initialize_plans() {
   cutensor_ = std::make_unique<Context>(options_.cutensor_jit);
   x2_plan_ = std::make_unique<BinaryPlan>(BinaryPlan::make(
-      *cutensor_, cutensor_k_spec(), cutensor_h_spec(), cutensor_x2_spec(),
+      *cutensor_, cutensor_k_spec(), cutensor_x1_spec(), cutensor_x2_spec(),
       options_.cutensor_workspace_bytes, "coherent-X2"));
   add_plan_metrics(x2_plan_->metrics());
 
@@ -1167,7 +1173,7 @@ void DeviceContraction::initialize_plans() {
     TilePlans plans;
     plans.Rt = Rt;
     plans.x3 = std::make_unique<BinaryPlan>(BinaryPlan::make(
-        *cutensor_, cutensor_x2_spec(), cutensor_k3_tile_spec(Rt),
+        *cutensor_, cutensor_x2_spec(), cutensor_b3_tile_spec(Rt),
         cutensor_x3_spec(Rt), options_.cutensor_workspace_bytes,
         "coherent-X3-rt" + std::to_string(Rt)));
     add_plan_metrics(plans.x3->metrics());
@@ -1245,7 +1251,7 @@ void DeviceContraction::initialize_workspace() {
 
   workspace_->allocate_steady(*shape_, slots_,
                               stats_.cutensor_workspace_bytes_max);
-  host_outputs_.resize(as_size(shape_->nOutputs, "host coherent outputs"));
+  host_W_x_tiles_.resize(as_size(shape_->nWxTiles, "host coherent outputs"));
 }
 
 template <std::size_t Rank>
@@ -1316,12 +1322,12 @@ void DeviceContraction::form_k() {
 
 void DeviceContraction::run_x2(std::uint64_t q) {
   constexpr unsigned threads = 256;
-  build_q_slab_h_complex_kernel<<<launch_blocks(shape_->nH), threads, 0,
+  build_q_slab_x1_complex_kernel<<<launch_blocks(shape_->nX1), threads, 0,
                                   stream_->get()>>>(
-      sjD_.get(), B2_.get(), workspace_->H.get(), q, dims_.k3, dims_.k2,
+      sjD_.get(), B2_.get(), workspace_->X1.get(), q, dims_.k3, dims_.k2,
       dims_.l25, dims_.l23);
-  check_cuda(cudaGetLastError(), "build coherent direct-complex H");
-  x2_plan_->execute(*cutensor_, K_.get(), workspace_->H.get(),
+  check_cuda(cudaGetLastError(), "build coherent direct-complex X1");
+  x2_plan_->execute(*cutensor_, K_.get(), workspace_->X1.get(),
                     workspace_->X2.get(), workspace_->cutensor_workspace.get(),
                     stream_->get());
 }
@@ -1361,12 +1367,12 @@ void DeviceContraction::run_hybrid_x4(const double *c,
 
 void DeviceContraction::enqueue_middle(std::uint64_t r_begin, std::uint64_t Rt,
                                        const double *c, cuDoubleComplex *x4) {
-  const std::uint64_t k3_offset = product("coherent B3 tile offset", dims_.l23,
+  const std::uint64_t B3_offset = product("coherent B3 tile offset", dims_.l23,
                                           dims_.l35, dims_.k3, r_begin);
-  const cuDoubleComplex *const k3 =
-      B3_.get() + as_size(k3_offset, "coherent B3 tile offset");
+  const cuDoubleComplex *const B3_tile =
+      B3_.get() + as_size(B3_offset, "coherent B3 tile offset");
   TilePlans &plans = tile_plans(Rt);
-  plans.x3->execute(*cutensor_, workspace_->X2.get(), k3, workspace_->X3.get(),
+  plans.x3->execute(*cutensor_, workspace_->X2.get(), B3_tile, workspace_->X3.get(),
                     workspace_->cutensor_workspace.get(),
                     middle_stream_->get());
   run_hybrid_x4(c, workspace_->X3.get(), x4, Rt);
@@ -1399,7 +1405,7 @@ void DeviceContraction::enqueue_tail(std::uint64_t q, std::uint64_t r_begin,
   args.booster5_re = booster5_re;
   args.booster5_im = booster5_im;
   args.sjB_packed = workspace_->sjBpacked.get();
-  args.k4 = B4_.get();
+  args.booster4 = B4_.get();
   args.partials = workspace_->partials[slot].get();
   args.i_ranges_by_z = workspace_->i_ranges[slot].get();
   args.j_ranges_by_z = workspace_->j_ranges[slot].get();
@@ -1476,7 +1482,7 @@ Complex64 DeviceContraction::run_pipeline(std::size_t x_index) {
       const std::uint64_t Rt = std::min(shape_->Rt, dims_.l34 - r_begin);
       const std::size_t slot = static_cast<std::size_t>(tile_ordinal % slots_);
       ++stats_.q_tiles;
-      if (output_index >= shape_->nOutputs) {
+      if (output_index >= shape_->nWxTiles) {
         throw std::logic_error("coherent pipeline produced too many outputs");
       }
 
@@ -1517,7 +1523,7 @@ Complex64 DeviceContraction::run_pipeline(std::size_t x_index) {
           cudaStreamWaitEvent(tail_stream_->get(), x4_ready_[slot]->get(), 0),
           "wait coherent X4 in exact tail");
       enqueue_tail(q, r_begin, Rt, workspace_->X4[slot].get(),
-                   workspace_->outputs.get() + output_index, slot);
+                   workspace_->W_x_tiles.get() + output_index, slot);
       check_cuda(cudaEventRecord(slot_free_[slot]->get(), tail_stream_->get()),
                  "record coherent slot free");
       ++output_index;
@@ -1528,11 +1534,11 @@ Complex64 DeviceContraction::run_pipeline(std::size_t x_index) {
 
   check_cuda(cudaStreamSynchronize(tail_stream_->get()),
              "synchronize coherent production pipeline");
-  if (output_index != shape_->nOutputs) {
+  if (output_index != shape_->nWxTiles) {
     throw std::logic_error(
         "coherent pipeline produced fewer outputs than planned");
   }
-  check_cuda(cudaMemcpy(host_outputs_.data(), workspace_->outputs.get(),
+  check_cuda(cudaMemcpy(host_W_x_tiles_.data(), workspace_->W_x_tiles.get(),
                         as_size(output_index, "coherent output count") *
                             sizeof(cuDoubleComplex),
                         cudaMemcpyDeviceToHost),
@@ -1542,9 +1548,9 @@ Complex64 DeviceContraction::run_pipeline(std::size_t x_index) {
   long double total_im = 0.0L;
   for (std::uint64_t i = 0; i < output_index; ++i) {
     total_re +=
-        static_cast<long double>(host_outputs_[static_cast<std::size_t>(i)].x);
+        static_cast<long double>(host_W_x_tiles_[static_cast<std::size_t>(i)].x);
     total_im +=
-        static_cast<long double>(host_outputs_[static_cast<std::size_t>(i)].y);
+        static_cast<long double>(host_W_x_tiles_[static_cast<std::size_t>(i)].y);
   }
   return Complex64{static_cast<double>(total_re),
                    static_cast<double>(total_im)};

@@ -70,7 +70,7 @@ B4PACK_FORCE_INLINE void axpy_fixed_n(double alpha,
                                      const double* B4PACK_RESTRICT x,
                                      double* B4PACK_RESTRICT y) noexcept
 {
-    // N is a compile-time constant so the T2/T4 AXPY loop can be unrolled and
+    // N is a compile-time constant so the L/R AXPY loop can be unrolled and
     // vectorized without a runtime-size branch.
     for (std::size_t i = 0; i < N; ++i) {
         y[i] += alpha * x[i];
@@ -136,13 +136,13 @@ void fill_T1_values_packed_slice(
                                         double* B4PACK_RESTRICT T1_values,
                                         PackedContractionOptions opt = {});
 
-void fill_T3_values_packed_slice(
+void fill_T2_values_packed_slice(
                                         const AmplitudeInputSupportPlan& support,
                                         const PackedAmplitudeSJTensors& sj,
                                         const PackedAmplitudeBoosters& B,
-                                        const RangeBlockSupport1D& T3_support,
+                                        const RangeBlockSupport1D& T2_support,
                                         std::size_t ix,
-                                        double* B4PACK_RESTRICT T3_values,
+                                        double* B4PACK_RESTRICT T2_values,
                                         PackedContractionOptions opt = {});
 
 } // namespace b4support

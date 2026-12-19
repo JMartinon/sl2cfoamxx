@@ -21,7 +21,7 @@ constexpr unsigned kMmaK = 4;
 constexpr unsigned kVirtualSourceCapacity = 64;
 constexpr unsigned kVirtualOutputTile = 8;
 
-// Plain U/V producers need only one 8(virtual intertwiner) x 64(boundary intertwiner) transpose tile.
+// Plain R/L producers need only one 8(virtual intertwiner) x 64(boundary intertwiner) transpose tile.
 constexpr std::uint64_t kPlainOutputValues =
     static_cast<std::uint64_t>(kWarpsPerBlock) * kBoundaryTileValues;
 constexpr std::uint64_t kPlainProducerSharedBytes =
@@ -55,16 +55,17 @@ __host__ __device__ constexpr std::uint64_t round_up_u64(
 struct SemiFusedDims {
     std::uint64_t I1 = 0, I2 = 0, I3 = 0, I4 = 0, I5 = 0;
     std::uint64_t X = 0, K2 = 0, K3 = 0, K4 = 0, K5 = 0;
+    // Extents of l23, l24, l25, l34, l35 and l45, respectively.
     std::uint64_t U = 0, Q = 0, P = 0, R = 0, S = 0, T = 0;
     std::uint64_t Upad = 0, Tpad = 0;
     std::uint64_t M = 0, N = 0;
-    // Logical value counts exclude tile/K padding; T1/T3 are the actual
+    // Logical value counts exclude tile/K padding; T1/T2 are the actual
     // contraction-native storage values per i1.
-    std::uint64_t T1Logical = 0, T3Logical = 0;
-    std::uint64_t T1 = 0, T3 = 0;
+    std::uint64_t T1Logical = 0, T2Logical = 0;
+    std::uint64_t T1 = 0, T2 = 0;
     // Explicit virtual intertwiner-fast pointwise operands consumed by the binary cuTENSOR
     // contractions. They are one-x buffers and do not scale with i1.
-    std::uint64_t T1Operand = 0, T3Operand = 0;
+    std::uint64_t W1 = 0, W2 = 0;
     std::uint64_t B3Mma = 0, B4Mma = 0;
     std::uint64_t Cq = 0, Cx = 0;
     std::uint64_t tile2 = 0, tile3 = 0, tile4 = 0, tile5 = 0;
@@ -79,7 +80,9 @@ struct SemiFusedQDescriptor {
     std::uint32_t k3_count = 0;
     std::uint32_t k4_begin = 0;
     std::uint32_t k4_count = 0;
-    // 0: L=C U and R=V.  1: L=U and R=C^T V.
+    // Section 6 uses C(k3,k4). Device storage has k4 contiguous.
+    // 0 forms D_R = C^T R and multiplies D_R^T L.
+    // 1 forms C L and multiplies R^T (C L).
     std::uint8_t association = 0;
     // 0 unpaired, 1 self-reflected, 2 paired.
     std::uint8_t orbit_kind = 0;
@@ -138,7 +141,7 @@ __host__ __device__ inline std::uint64_t t1_mma_tile_offset(
         (i5_tile + d.tile5 * (ik4 + d.K4 * (il25 + d.P * il35)));
 }
 
-__host__ __device__ inline std::uint64_t t3_mma_tile_offset(
+__host__ __device__ inline std::uint64_t t2_mma_tile_offset(
     const SemiFusedDims& d,
     std::uint64_t i2_tile,
     std::uint64_t ik3,

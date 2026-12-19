@@ -1,0 +1,36 @@
+\begin{tikzpicture}
+% Display lower bounds: edit these two raw-parameter values.
+\providecommand{\BenchmarkSpinMin}{5}
+\providecommand{\BenchmarkDlMin}{5}
+% The lower-row coordinate counts the shells retained at truncation $\Delta\ell$, including the initial shell.
+\pgfmathsetmacro{\BenchmarkShellMin}{\BenchmarkDlMin+1}
+\begin{groupplot}[benchmark axis,group style={group size=3 by 2,horizontal sep=.045\textwidth,vertical sep=1.9cm},
+ymin=0.0008,ymax=150000,ytick={0.001,0.1,10,1000,100000}]
+\nextgroupplot[xmode=log,ymode=log,title={(a) Fixed intertwiners},xmin=\BenchmarkSpinMin,xmax=30,xtick={5,10,20,30},xticklabels={5,10,20,30},xlabel={$j\quad(\Dl=5)$},ylabel={Computation time (s)}]
+\addplot[bench next] table[x=j,y=next] {data/fixed-spin.dat};
+\addplot[bench cpu] table[x=j,y=cpu] {data/fixed-spin.dat};
+\nextgroupplot[xmode=log,ymode=log,title={(b) Full vertex tensor},xmin=\BenchmarkSpinMin,xmax=18,xtick={5,10,15,18},xticklabels={5,10,15,18},xlabel={$j\quad(\Dl=5)$}]
+\addplot[bench next] table[x=j,y=next] {data/full-spin.dat};
+\addplot[bench cpu] table[x=j,y=cpu] {data/full-spin.dat};
+\addplot[bench gpu] table[x=j,y=gpu] {data/full-spin.dat};
+\nextgroupplot[xmode=log,ymode=log,title={(c) Coherent amplitude},xmin=\BenchmarkSpinMin,xmax=18,xtick={5,10,15,18},xticklabels={5,10,15,18},xlabel={$j\quad(\Dl=5)$}]
+\addplot[bench next] table[x=j,y=next] {data/coherent-spin.dat};
+\addplot[bench cpu] table[x=j,y=cpu] {data/coherent-spin.dat};
+\addplot[bench gpu] table[x=j,y=gpu] {data/coherent-spin.dat};
+\nextgroupplot[xmode=log,ymode=log,title={(d) Fixed intertwiners},xmin=\BenchmarkShellMin,xmax=28,xtick={6,10,20,28},xticklabels={6,10,20,28},xlabel={$\Dl+1\quad(j=10)$},ylabel={Computation time (s)}]
+\addplot[bench next] table[x=shells,y=next] {data/fixed-dl.dat};
+\addplot[bench cpu] table[x=shells,y=cpu] {data/fixed-dl.dat};
+\nextgroupplot[xmode=log,ymode=log,title={(e) Full vertex tensor},xmin=\BenchmarkShellMin,xmax=13,xtick={6,8,10,13},xticklabels={6,8,10,13},xlabel={$\Dl+1\quad(j=10)$}]
+\addplot[bench next] table[x=shells,y=next] {data/full-dl.dat};
+\addplot[bench cpu] table[x=shells,y=cpu] {data/full-dl.dat};
+\addplot[bench gpu] table[x=shells,y=gpu] {data/full-dl.dat};
+\nextgroupplot[xmode=log,ymode=log,title={(f) Coherent amplitude},xmin=\BenchmarkShellMin,xmax=13,xtick={6,8,10,13},xticklabels={6,8,10,13},xlabel={$\Dl+1\quad(j=10)$},legend to name=bench-combined-legend,legend columns=3,legend style={font=\footnotesize,draw=none}]
+\addplot[bench next] table[x=shells,y=next] {data/coherent-dl.dat};
+\addlegendentry{\nextfoam\qquad\mbox{}}
+\addplot[bench cpu] table[x=shells,y=cpu] {data/coherent-dl.dat};
+\addlegendentry{\foam\ CPU\qquad\mbox{}}
+\addplot[bench gpu] table[x=shells,y=gpu] {data/coherent-dl.dat};
+\addlegendentry{\foam\ V100}
+\end{groupplot}
+\node[anchor=north] at ([yshift=-1.05cm]group c2r2.south) {\pgfplotslegendfromname{bench-combined-legend}};
+\end{tikzpicture}

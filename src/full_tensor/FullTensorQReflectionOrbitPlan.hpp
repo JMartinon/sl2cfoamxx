@@ -30,14 +30,14 @@ enum class FullTensorQOrbitKind : std::uint8_t {
 
 // The two algebraically equivalent central associations are
 //
-//   left : L = C^T U;  Z = L^T V       (aggregate virtual intertwiner axis k4)
-//   right: R = C V;    Z = U^T R       (aggregate virtual intertwiner axis k3).
+//   D_R = C^T R, Z = sum_l25 D_R^T L   (stack k4 rows)
+//                Z = sum_l25 R^T (C L)   (stack k3 rows).
 //
 // A consumer may override this hint, but following it minimizes the exact
 // dense tail flop count for the support rectangle.
 enum class FullTensorQTailAssociation : std::uint8_t {
-    CTransposeTimesLeft = 0,
-    CTimesRight = 1
+    CTransposeTimesR = 0,
+    CTimesL = 1
 };
 
 struct FullTensorQOrbitMember {
@@ -67,7 +67,7 @@ struct FullTensorQOrbitDescriptor {
     FullTensorQOrbitMember reflected{};
     FullTensorQOrbitKind kind = FullTensorQOrbitKind::Unpaired;
     FullTensorQTailAssociation tail_association =
-        FullTensorQTailAssociation::CTransposeTimesLeft;
+        FullTensorQTailAssociation::CTransposeTimesR;
 
     [[nodiscard]] bool has_distinct_partner() const noexcept {
         return kind == FullTensorQOrbitKind::Paired;
@@ -75,7 +75,7 @@ struct FullTensorQOrbitDescriptor {
 
     [[nodiscard]] std::uint64_t selected_virtual_extent() const noexcept {
         return tail_association ==
-                FullTensorQTailAssociation::CTransposeTimesLeft
+                FullTensorQTailAssociation::CTransposeTimesR
             ? representative.nk4()
             : representative.nk3();
     }
@@ -108,7 +108,7 @@ struct FullTensorQReflectionOrbitPlan {
     std::uint64_t unpaired_q_blocks = 0;
 
     // These counts describe rows supplied to the final dense update.  The
-    // logical value is the old always-C^T-left schedule.  The canonical value
+    // logical value assumes D_R = C^T R for every q.  The canonical value
     // uses one q member and the cheaper central association.
     std::uint64_t logical_aggregate_rows = 0;
     std::uint64_t canonical_aggregate_rows = 0;

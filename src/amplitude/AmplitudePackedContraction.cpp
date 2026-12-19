@@ -135,13 +135,13 @@ void fill_T1_values_packed_slice(
 #endif
 }
 
-void fill_T3_values_packed_slice(
+void fill_T2_values_packed_slice(
                                         const AmplitudeInputSupportPlan& support,
                                         const PackedAmplitudeSJTensors& sj,
                                         const PackedAmplitudeBoosters& B,
-                                        const RangeBlockSupport1D& T3_support,
+                                        const RangeBlockSupport1D& T2_support,
                                         std::size_t ix,
-                                        double* B4PACK_RESTRICT T3_values,
+                                        double* B4PACK_RESTRICT T2_values,
                                         PackedContractionOptions opt)
 {
     const std::size_t K2d = support.channels.k2.size();
@@ -152,7 +152,7 @@ void fill_T3_values_packed_slice(
     const std::size_t L25 = support.l25.size();
 
     assert(ix < support.channels.xvals.size());
-    assert(T3_values != nullptr);
+    assert(T2_values != nullptr);
 
     // New pair-product layout:
     //
@@ -160,7 +160,7 @@ void fill_T3_values_packed_slice(
     //
     // for a fixed (l23,l24), then reuse P2 for every k3:
     //
-    //   T3(l23,k3,l24;l25) = sum_k2 sjD(x,k3,l23,l24;k2) * P2[k2,l25].
+    //   T2(l23,k3,l24;l25) = sum_k2 sjD(x,k3,l23,l24;k2) * P2[k2,l25].
     const std::size_t p2_size = K2d * L25;
     const std::size_t parallel_work = L23 * L24 * K3d * K2d * L25;
 
@@ -194,14 +194,14 @@ void fill_T3_values_packed_slice(
 
         // Reuse P2 for all k3 rows.
         for (std::size_t ik3 = 0; ik3 < K3d; ++ik3) {
-            const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
-            const Range1D& r_out = T3_support.blocks[T3_block];
+            const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
+            const Range1D& r_out = T2_support.blocks[T2_block];
 
             if (r_out.empty()) {
                 continue;
             }
 
-            double* B4PACK_RESTRICT out = T3_values + r_out.offset;
+            double* B4PACK_RESTRICT out = T2_values + r_out.offset;
             const std::size_t n_out = static_cast<std::size_t>(r_out.count());
             zero_range(out, n_out);
 

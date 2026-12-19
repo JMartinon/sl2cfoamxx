@@ -84,7 +84,7 @@ def _path_scope(path: str) -> tuple[bool, bool, str]:
     if not path or path.startswith("/") or ".." in path.split("/"):
         return True, True, "unrecognized path"
     if (path in METADATA_ONLY or path.endswith(".md")
-            or path.startswith((".documentation/", "docs/"))):
+            or path.startswith((".documentation/", ".paper/", "docs/"))):
         return False, False, "documentation or metadata"
     if path in {".github/ci_scope.py", ".github/test_ci_scope.py"}:
         return True, True, "regression selection policy"

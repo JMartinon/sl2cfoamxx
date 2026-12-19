@@ -81,7 +81,7 @@ The array positions are:
 | `DIntertwiners` | `2 × {i1,i2,i3,i4,i5}` |
 | `BoundaryAngles` | Twenty `{theta,phi}` pairs in radians; see the [normal order](scientific-conventions.md). |
 
-`Dl` is a nonnegative shell cutoff within the supported range. `gamma` must
+`Dl` is a nonnegative shell truncation within the supported range. `gamma` must
 be finite and nonnegative. Every amplitude boundary must admit an SU(2)
 intertwiner at each node; fixed intertwiners must also have the correct range
 and parity. Invalid inputs are rejected before opening a cache or allocating

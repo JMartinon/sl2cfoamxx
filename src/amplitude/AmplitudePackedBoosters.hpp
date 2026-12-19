@@ -204,20 +204,19 @@ struct CoherentQSlabNativeBoosters {
 
 enum class CoherentBoosterOutputTarget : unsigned {
     support_packed = 1u,
-    q_slab_native = 2u,
-    support_and_q_slab_native = 3u
+    q_slab_native = 2u
 };
 
 inline bool coherent_booster_wants_support_packed(
     CoherentBoosterOutputTarget target) noexcept
 {
-    return (static_cast<unsigned>(target) & 1u) != 0u;
+    return target == CoherentBoosterOutputTarget::support_packed;
 }
 
 inline bool coherent_booster_wants_q_slab_native(
     CoherentBoosterOutputTarget target) noexcept
 {
-    return (static_cast<unsigned>(target) & 2u) != 0u;
+    return target == CoherentBoosterOutputTarget::q_slab_native;
 }
 
 struct CoherentBoosterProductionStats {
@@ -327,55 +326,6 @@ void fill_packed_amplitude_boosters_via_canonical(
 
 namespace b4support {
 
-inline std::size_t flat_B2_contraction_native(
-    std::size_t il23,
-    std::size_t il25,
-    std::size_t il24,
-    std::size_t ik2,
-    std::size_t L23,
-    std::size_t L25,
-    std::size_t L24) noexcept
-{
-    return il23 + L23 * (il25 + L25 * (il24 + L24 * ik2));
-}
-
-inline std::size_t flat_B3_contraction_native(
-    std::size_t il23,
-    std::size_t il34,
-    std::size_t il35,
-    std::size_t ik3,
-    std::size_t L23,
-    std::size_t L34,
-    std::size_t L35) noexcept
-{
-    return il23 + L23 * (il34 + L34 * (il35 + L35 * ik3));
-}
-
-inline std::size_t flat_B4_contraction_native(
-    std::size_t il45,
-    std::size_t il24,
-    std::size_t il34,
-    std::size_t ik4,
-    std::size_t L45,
-    std::size_t L24,
-    std::size_t L34) noexcept
-{
-    return il45 + L45 * (il24 + L24 * (il34 + L34 * ik4));
-}
-
-inline std::size_t flat_B5_contraction_native(
-    std::size_t il45,
-    std::size_t il25,
-    std::size_t il35,
-    std::size_t ik5,
-    std::size_t L45,
-    std::size_t L25,
-    std::size_t L35) noexcept
-{
-    return il45 + L45 * (il25 + L25 * (il35 + L35 * ik5));
-}
-
-
 #ifndef B4_COHERENT_RANK5_SLAB_MAX_BYTES
 #define B4_COHERENT_RANK5_SLAB_MAX_BYTES (2ull * 1024ull * 1024ull * 1024ull)
 #endif
@@ -438,21 +388,6 @@ inline std::uint64_t b4_coherent_packed_booster_payload_bytes(
 std::uint64_t b4_choose_coherent_rank5_slab_budget_bytes_impl(
     std::uint64_t future_output_bytes) noexcept;
 
-inline std::uint64_t b4_choose_coherent_rank5_slab_budget_bytes(
-    const AmplitudeInputSupportPlan& support) noexcept
-{
-    return b4_choose_coherent_rank5_slab_budget_bytes_impl(
-        b4_coherent_packed_booster_payload_bytes(support) +
-        b4_coherent_dense_native_payload_bytes(support));
-}
-
-inline std::uint64_t b4_choose_coherent_direct_rank5_slab_budget_bytes(
-    const AmplitudeInputSupportPlan& support) noexcept
-{
-    return b4_choose_coherent_rank5_slab_budget_bytes_impl(
-        b4_coherent_packed_booster_payload_bytes(support));
-}
-
 inline std::uint64_t b4_choose_coherent_direct_rank5_slab_budget_bytes(
     const AmplitudeInputSupportPlan& support,
     CoherentBoosterOutputTarget target) noexcept
@@ -468,26 +403,6 @@ inline std::uint64_t b4_choose_coherent_direct_rank5_slab_budget_bytes(
     }
     return b4_choose_coherent_rank5_slab_budget_bytes_impl(outputs);
 }
-
-void pack_B2_complex_from_contraction_native(
-    const AmplitudeInputSupportPlan& support,
-    const Tensor<b4utils::Complex64, 4>& dense_B2,
-    b4utils::ComplexBuffer<>& packed_B2);
-
-void pack_B3_complex_from_contraction_native(
-    const AmplitudeInputSupportPlan& support,
-    const Tensor<b4utils::Complex64, 4>& dense_B3,
-    b4utils::ComplexBuffer<>& packed_B3);
-
-void pack_B4_complex_from_contraction_native(
-    const AmplitudeInputSupportPlan& support,
-    const Tensor<b4utils::Complex64, 4>& dense_B4,
-    b4utils::ComplexBuffer<>& packed_B4);
-
-void pack_B5_complex_from_contraction_native(
-    const AmplitudeInputSupportPlan& support,
-    const Tensor<b4utils::Complex64, 4>& dense_B5,
-    b4utils::ComplexBuffer<>& packed_B5);
 
 // ============================================================================
 // Direct rank-5 slab -> support-packed coherent sinks
@@ -645,124 +560,6 @@ inline void fill_q_slab_native_amplitude_coherent_boosters_direct(
         C2, C3, C4, C5,
         CoherentBoosterOutputTarget::q_slab_native,
         nullptr, &q_slab_native, slab_target_bytes, stats, prescription, rho_tile);
-}
-
-inline void fill_packed_and_q_slab_native_amplitude_coherent_boosters_direct(
-    const B4Spins& spins,
-    const std::array<std::size_t, 6>& Dim_ls,
-    double gamma,
-    const std::vector<double>& FactTable,
-    const AmplitudeInputSupportPlan& support,
-    const B4CoherentCoefficientsView& C2,
-    const B4CoherentCoefficientsView& C3,
-    const B4CoherentCoefficientsView& C4,
-    const B4CoherentCoefficientsView& C5,
-    PackedAmplitudeCoherentBoosters& packed,
-    CoherentQSlabNativeBoosters& q_slab_native,
-    std::uint64_t slab_target_bytes = 0,
-    CoherentBoosterProductionStats* stats = nullptr,
-    sl2cfoamxx::SimplicityConstraint prescription =
-        sl2cfoamxx::SimplicityConstraint::gamma_j,
-    std::uint32_t rho_tile = 0)
-{
-    fill_amplitude_coherent_boosters_direct_outputs(
-        spins, Dim_ls, gamma, FactTable, support,
-        C2, C3, C4, C5,
-        CoherentBoosterOutputTarget::support_and_q_slab_native,
-        &packed, &q_slab_native, slab_target_bytes, stats, prescription, rho_tile);
-}
-
-void fill_packed_amplitude_coherent_boosters_via_canonical(
-    const B4Spins& spins,
-    const std::array<std::size_t, 6>& Dim_ls,
-    double gamma,
-    const std::vector<double>& FactTable,
-    const AmplitudeInputSupportPlan& support,
-    const B4CoherentCoefficientsView& C2,
-    const B4CoherentCoefficientsView& C3,
-    const B4CoherentCoefficientsView& C4,
-    const B4CoherentCoefficientsView& C5,
-    PackedAmplitudeCoherentBoosters& packed,
-    std::uint64_t slab_target_bytes = 0,
-    CoherentBoosterProductionStats* stats = nullptr,
-    sl2cfoamxx::SimplicityConstraint prescription =
-        sl2cfoamxx::SimplicityConstraint::gamma_j,
-    std::uint32_t rho_tile = 0);
-
-inline void fill_packed_amplitude_coherent_boosters_via_canonical(
-    const B4Spins& spins,
-    const std::array<std::size_t, 6>& Dim_ls,
-    double gamma,
-    const std::vector<double>& FactTable,
-    const AmplitudeInputSupportPlan& support,
-    const std::vector<int>& C2_iotas,
-    const std::vector<b4utils::Complex64>& C2_coeffs,
-    const std::vector<int>& C3_iotas,
-    const std::vector<b4utils::Complex64>& C3_coeffs,
-    const std::vector<int>& C4_iotas,
-    const std::vector<b4utils::Complex64>& C4_coeffs,
-    const std::vector<int>& C5_iotas,
-    const std::vector<b4utils::Complex64>& C5_coeffs,
-    PackedAmplitudeCoherentBoosters& packed,
-    std::uint64_t slab_target_bytes = 0,
-    CoherentBoosterProductionStats* stats = nullptr,
-    sl2cfoamxx::SimplicityConstraint prescription =
-        sl2cfoamxx::SimplicityConstraint::gamma_j,
-    std::uint32_t rho_tile = 0)
-{
-    fill_packed_amplitude_coherent_boosters_via_canonical(
-        spins,
-        Dim_ls,
-        gamma,
-        FactTable,
-        support,
-        make_b4_coherent_coefficients_view(C2_iotas, C2_coeffs),
-        make_b4_coherent_coefficients_view(C3_iotas, C3_coeffs),
-        make_b4_coherent_coefficients_view(C4_iotas, C4_coeffs),
-        make_b4_coherent_coefficients_view(C5_iotas, C5_coeffs),
-        packed,
-        slab_target_bytes,
-        stats,
-        prescription,
-        rho_tile);
-}
-
-inline void fill_packed_amplitude_coherent_boosters_direct(
-    const B4Spins& spins,
-    const std::array<std::size_t, 6>& Dim_ls,
-    double gamma,
-    const std::vector<double>& FactTable,
-    const AmplitudeInputSupportPlan& support,
-    const std::vector<int>& C2_iotas,
-    const std::vector<b4utils::Complex64>& C2_coeffs,
-    const std::vector<int>& C3_iotas,
-    const std::vector<b4utils::Complex64>& C3_coeffs,
-    const std::vector<int>& C4_iotas,
-    const std::vector<b4utils::Complex64>& C4_coeffs,
-    const std::vector<int>& C5_iotas,
-    const std::vector<b4utils::Complex64>& C5_coeffs,
-    PackedAmplitudeCoherentBoosters& packed,
-    std::uint64_t slab_target_bytes = 0,
-    CoherentBoosterProductionStats* stats = nullptr,
-    sl2cfoamxx::SimplicityConstraint prescription =
-        sl2cfoamxx::SimplicityConstraint::gamma_j,
-    std::uint32_t rho_tile = 0)
-{
-    fill_packed_amplitude_coherent_boosters_direct(
-        spins,
-        Dim_ls,
-        gamma,
-        FactTable,
-        support,
-        make_b4_coherent_coefficients_view(C2_iotas, C2_coeffs),
-        make_b4_coherent_coefficients_view(C3_iotas, C3_coeffs),
-        make_b4_coherent_coefficients_view(C4_iotas, C4_coeffs),
-        make_b4_coherent_coefficients_view(C5_iotas, C5_coeffs),
-        packed,
-        slab_target_bytes,
-        stats,
-        prescription,
-        rho_tile);
 }
 
 } // namespace b4support

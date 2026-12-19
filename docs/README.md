@@ -16,5 +16,6 @@ Installation and API usage are covered by the repository guides:
 - [Scientific conventions](scientific-conventions.md)
 - [Regression testing](testing.md)
 
-The documentation website's editable sources, figure sources, and build
-configuration are kept together in [`.documentation/`](../.documentation/README.md).
+The [paper archive](../.paper/README.md) contains the data and scripts
+for the figures and tables. The website shares the paper's diagram
+sources. See the [site build notes](../.documentation/README.md).

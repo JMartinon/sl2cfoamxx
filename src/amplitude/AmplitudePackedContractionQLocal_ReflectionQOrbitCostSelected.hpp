@@ -23,14 +23,14 @@ namespace b4support {
 
 struct QLocalEstimatedQCost {
     std::uint64_t score = 0;
-    std::uint64_t t2_rows = 0;
-    std::uint64_t t4_rows = 0;
-    std::uint64_t t2_row_work = 0;
-    std::uint64_t t4_row_work = 0;
+    std::uint64_t L_rows = 0;
+    std::uint64_t R_rows = 0;
+    std::uint64_t L_row_work = 0;
+    std::uint64_t R_row_work = 0;
     std::uint64_t c_pairs = 0;
     std::uint64_t projected_work = 0;
     std::uint64_t final_work = 0;
-    QLocalFinalStrategy strategy = QLocalFinalStrategy::ProjectCTimesT2;
+    QLocalFinalStrategy strategy = QLocalFinalStrategy::ProjectCTimesL;
     bool empty = true;
 };
 
@@ -51,7 +51,7 @@ inline std::uint64_t qlocal_intersection_count_u64(const Range1D& a,
     return end > begin ? static_cast<std::uint64_t>(end - begin) : 0ull;
 }
 
-inline Range1D estimate_T2_row_range_for_q_k4(
+inline Range1D estimate_L_row_range_for_q_k4(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
     std::size_t ik4,
@@ -88,9 +88,9 @@ inline Range1D estimate_T2_row_range_for_q_k4(
     return row_range;
 }
 
-inline Range1D estimate_T4_row_range_for_q_k3(
+inline Range1D estimate_R_row_range_for_q_k3(
     const AmplitudeInputSupportPlan& support,
-    const RangeBlockSupport1D& T3_support,
+    const RangeBlockSupport1D& T2_support,
     std::size_t ik3,
     std::size_t il24,
     std::size_t il34,
@@ -112,14 +112,14 @@ inline Range1D estimate_T4_row_range_for_q_k3(
     }
 
     for (std::size_t il23 = r_B3.begin; il23 < r_B3.end; ++il23) {
-        const std::size_t T3_block = idx3(il23, ik3, il24, K3d, L24);
-        const Range1D& r_T3 = T3_support.blocks[T3_block];
-        if (r_T3.empty()) {
+        const std::size_t T2_block = idx3(il23, ik3, il24, K3d, L24);
+        const Range1D& r_T2 = T2_support.blocks[T2_block];
+        if (r_T2.empty()) {
             continue;
         }
 
-        row_work += qlocal_range_count_u64(r_T3);
-        qlocal_cover_range_with_range(row_range, r_T3);
+        row_work += qlocal_range_count_u64(r_T2);
+        qlocal_cover_range_with_range(row_range, r_T2);
     }
 
     return row_range;
@@ -128,8 +128,7 @@ inline Range1D estimate_T4_row_range_for_q_k3(
 QLocalEstimatedQCost estimate_qlocal_qblock_cost(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
-    const RangeBlockSupport1D& T3_support,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -138,8 +137,7 @@ QLocalEstimatedQCost estimate_qlocal_qblock_cost(
 inline bool qlocal_cost_select_reflected_partner(
     const AmplitudeInputSupportPlan& support,
     const RangeBlockSupport1D& T1_support,
-    const RangeBlockSupport1D& T3_support,
-    std::size_t ix,
+    const RangeBlockSupport1D& T2_support,
     std::size_t il24,
     std::size_t il34,
     std::size_t il35,
@@ -147,11 +145,11 @@ inline bool qlocal_cost_select_reflected_partner(
     const Range2D& rC_reflected)
 {
     const QLocalEstimatedQCost c0 = estimate_qlocal_qblock_cost(
-        support, T1_support, T3_support, ix, il24, il34, il35, rC
+        support, T1_support, T2_support, il24, il34, il35, rC
     );
 
     const QLocalEstimatedQCost c1 = estimate_qlocal_qblock_cost(
-        support, T1_support, T3_support, ix, il35, il34, il24, rC_reflected
+        support, T1_support, T2_support, il35, il34, il24, rC_reflected
     );
 
     // Return true when the reflected member should be computed instead of the

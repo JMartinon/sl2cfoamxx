@@ -20,7 +20,8 @@ python3 -m venv .venv-docs
 The generated site is written to `.documentation/site/` and is ignored by Git.
 The [Documentation workflow](../.github/workflows/docs.yml) checks the site
 and publishes it on GitHub Pages after changes to `main` when the repository
-variable `PUBLISH_DOCS` is `true`. Pull requests only build the site.
+variable `PUBLISH_DOCS` is `true`. The workflow also verifies the [paper analysis](../.paper/README.md) with
+`--data-only`. Pull requests check both builds without publishing.
 
 The [figure sources and rendering notes](figures/README.md) explain how to
 update the committed SVG diagrams. Ordinary documentation builds use those

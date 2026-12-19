@@ -41,7 +41,7 @@ metadata avoids large regions known to vanish.
 Supports describe necessary selection rules, not a guarantee that every stored
 entry is nonzero. Their bounding intervals or rectangles can contain further
 zeros, and an admissible symbol can vanish accidentally. The fraction of
-storage eliminated depends on the boundary data and cutoff; there is no
+storage eliminated depends on the boundary data and truncation; there is no
 universal sparsity percentage.
 
 Packing also differs from skipping every omitted recurrence step. A normalized
@@ -58,7 +58,7 @@ determine its shape. Orthogonality determines the normalization and the
 analytic endpoint phase fixes the overall sign. No external numerical seed,
 persistent Wigner table, or symbol hash table is required.
 The [Wigner chapter](wigner-symbols.md) derives the recurrence construction,
-including the 3j rows used by booster seeds and coherent coefficients.
+including the 3j sequences used for coherent coefficients. The [booster seed](boosters.md#from-one-closed-seed-to-a-real-table) is evaluated in closed form.
 
 Wigner symmetries place a convenient internal intertwiner on the variable
 axis. Prepared recurrences share coefficient calculations across related
@@ -67,7 +67,7 @@ Only the intervals requested by the packed tensor are retained. GPU kernels
 perform the corresponding device recurrences and report numerical recurrence
 failures through a checked counter.
 
-The central factor satisfies
+The central tensor satisfies
 
 $$
 \begin{aligned}
@@ -79,7 +79,7 @@ $$
 When both blocks exist in the channel ranges, a representative can be stored
 once and accessed through a transposed logical view for its partner. The
 mapping retains unmatched blocks explicitly. This local symmetry of one 6j
-factor is distinct from a reflection of the complete boundary network.
+tensor is distinct from a reflection of the complete boundary network.
 
 ## Reflection of the full network
 
@@ -180,8 +180,8 @@ network. The numerical approximations occur elsewhere:
 
 | Approximation | Consequence |
 | --- | --- |
-| Common lifted-spin cutoff $\Delta\ell$ | Replaces six infinite sums with finite ones; convergence depends on the observable and boundary data. |
-| Fixed 128-point quadrature | Approximates the mapped booster integral; a larger lifted-spin cutoff does not refine the integration grid. |
+| Common lifted-spin truncation $\Delta\ell$ | Replaces six infinite sums with finite ones; convergence depends on the observable and boundary data. |
+| Sector-dependent Gauss quadrature | The degree bound sets the order. Finite range, discretization and roundoff affect the constructed measure and final integral. |
 | Finite-precision recurrence and contraction | Accumulation order and cancellation affect numerical error, including differences between CPU/GPU trees. |
 | Relative $C_1$ pruning | Omits small coherent coefficients and their associated contraction work. |
 
@@ -199,7 +199,7 @@ The same configured ratio is passed to CPU and GPU execution.
 The discarded coefficient mass alone does not bound the amplitude error:
 the network values multiplying those coefficients can have very different
 scales. Likewise, relative agreement is poorly conditioned near a vanishing
-amplitude, where absolute differences also matter. Cutoff convergence,
+amplitude, where absolute differences also matter. Truncation convergence,
 quadrature accuracy, and floating-point agreement are separate numerical
 questions.
 
@@ -207,7 +207,7 @@ questions.
 
 Persisted full tensors provide deliberate reuse across calculations and
 language interfaces. Their files contain logical dimensions, physical layout,
-spins, cutoff, the simplicity prescription, and the exact floating-point value
+spins, truncation, the simplicity prescription, and the exact floating-point value
 of $\gamma$. Layout and payload sizes are checked when mapping a file. Physics
 metadata, not a human-readable directory name, decides whether a result can be
 reused.

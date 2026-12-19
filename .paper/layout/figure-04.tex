@@ -1,0 +1,141 @@
+\begin{tikzpicture}[line cap=round,line join=round,>=Stealth,x=1cm,y=1cm]
+
+\newcommand{\HShift}{4}
+\newcommand{\VShift}{8}
+
+\coordinate (recM) at (-2,3);
+\coordinate (recP) at (2,5);
+\coordinate (VecL) at (-\HShift,\VShift);
+\coordinate (VecR) at (\HShift,\VShift);
+
+\coordinate (W) at (0,0);
+\coordinate (B4) at ($(W)+(-12,8)$);
+\coordinate (B5) at ($(W)+(-6,8)$);
+\coordinate (SB) at ($(W)+(6,8)$);
+\coordinate (X4) at ($(W)+(0,8)$);
+
+\coordinate (X3) at ($(X4)+(VecR)$);
+\coordinate (SC) at ($(X4)+(VecL)$);
+
+\coordinate (B3) at ($(X3)+(VecR)$);
+\coordinate (X2) at ($(X3)+(VecL)$);
+
+\coordinate (X1) at ($(X2)+(VecR)+(2,0)$);
+\coordinate (K) at ($(X2)+(VecL)+(-2,0)$);
+
+\coordinate (B2) at ($(X1)+(VecR)$);
+\coordinate (SD) at ($(X1)+(VecL)$);
+
+\coordinate (SE) at ($(K)+(VecR)$);
+\coordinate (C1) at ($(K)+(0,\VShift)$);
+\coordinate (SA) at ($(K)+(VecL)$);
+
+\draw[
+    rounded corners=1cm,
+    line width=1pt,
+    font=\Huge
+] ($(W)+(-15,-3)$) rectangle ($(W)+(15,42)$) ;
+
+\node[
+    anchor=west,
+    fill=white,
+    inner xsep=4pt,
+    font=\Huge
+] at (-12,42) {\textbf{Shared outer slice:} $x$};
+
+\coordinate (SW1) at (-14.5,-2.5);
+\coordinate (NE1) at (14.5,34);
+
+% Background
+\path[rounded corners=1cm,fill=gray,fill opacity=0.12]
+    (SW1) rectangle (NE1);
+
+% Label
+\node[font=\Huge,inner xsep=4pt]
+    (lab) at ($(0,34)$)
+    {Slice $[\ell_{24}]$};
+
+% Border, interrupted at the label
+\draw[rounded corners=1cm,line width=1pt,loosely dashed,gray]
+    (lab.east) -- (NE1) -- (NE1 |- SW1)
+    -- (SW1) -- (SW1 |- NE1) -- (lab.west);
+
+\coordinate (SW2) at (-14,-2);
+\coordinate (NE2) at (14,18.5);
+
+% Background
+\path[rounded corners=1cm,fill=gray,fill opacity=0.12]
+    (SW2) rectangle (NE2);
+
+% Label
+\node[font=\Huge,inner xsep=4pt]
+    (lab) at ($(0,18.5)$)
+    {Slice $[\ell_{34}]$};
+
+% Border, interrupted at the label
+\draw[rounded corners=1cm,line width=1pt,loosely dashed,gray]
+    (lab.east) -- (NE2) -- (NE2 |- SW2)
+    -- (SW2) -- (SW2 |- NE2) -- (lab.west);
+
+\node[tensor,fill=grayInter] (nW) at (W) {$W^{[\ell_{24},\ell_{34}]}$};
+\node[tensor,fill=blue_booster] (nB5) at (B5) {$\widetilde{B}_5$};
+\node[tensor,fill=blue_booster] (nB4) at (B4) {$\widetilde{B}_4$};
+\node[tensor,fill=blue_booster] (nB3) at (B3) {$\widetilde{B}_3$};
+\node[tensor,fill=blue_booster] (nB2) at (B2) {$\widetilde{B}_2$};
+
+\node[tensor,fill=green_6j] (nSB) at (SB) {$S_B$};
+\node[tensor,fill=green_6j] (nSC) at (SC) {$S_C$};
+\node[tensor,fill=green_6j] (nSD) at (SD) {$S_D$};
+\node[tensor,fill=green_6j] (nSE) at (SE) {$S_E$};
+\node[tensor,fill=green_6j] (nSA) at (SA) {$S_A$};
+
+\node[tensor,fill=grayInter] (nX4) at (X4) {$X_4^{[\ell_{24},\ell_{34}]}$};
+\node[tensor,fill=grayInter] (nX3) at (X3) {$X_3^{[\ell_{24},\ell_{34}]}$};
+\node[tensor,fill=grayInter] (nX2) at (X2) {$X_2^{[\ell_{24}]}$};
+\node[tensor,fill=grayInter] (nX1) at (X1) {$X_1^{[\ell_{24}]}$};
+\node[tensor,fill=grayInter] (nK) at (K) {$K$};
+
+\node[tensor] (nC1) at (C1) {$C_1$};
+
+\node[sumBox] (sumI1) at ($(K)+(0,4)$) {$\sum_{i_1}$};
+\node[sumBox] (Had) at ($(X1)+(0,4)$) {\scalebox{2}{$\odot$}};
+\node[sumBox] (sumK2) at ($(X2)+(0,4)$) {$\sum_{k_2}$};
+\node[sumBox] (sumL23) at ($(X3)+(0,4)$) {$\sum_{\ell_{23}}$};
+\node[sumBox] (sumK3) at ($(X4)+(0,4)$) {$\sum_{k_3}$};
+\node[sumBox] (sumF) at ($(W)+(0,4)$) {\;$\sum_{k_4,k_5,\ell_{25},\ell_{35},\ell_{45}}$\;};
+
+\draw[->,line width=2pt] (nSA) -- (sumI1);
+\draw[->,line width=2pt] (nC1) -- (sumI1);
+\draw[->,line width=2pt] (nSE) -- (sumI1);
+\draw[->,line width=2pt] (sumI1) -- (nK);
+
+\draw[->,line width=2pt] (nSD) -- (Had);
+\draw[->,line width=2pt] (nB2) -- (Had);
+\draw[->,line width=2pt] (Had) -- (nX1);
+
+\draw[->,line width=2pt] (nK) -- (sumK2);
+\draw[->,line width=2pt] (nX1) -- (sumK2);
+\draw[->,line width=2pt] (sumK2) -- (nX2);
+
+\draw[->,line width=2pt] (nX2) -- (sumL23);
+\draw[->,line width=2pt] (nB3) -- (sumL23);
+\draw[->,line width=2pt] (sumL23) -- (nX3);
+
+\draw[->,line width=2pt] (nX3) -- (sumK3);
+\draw[->,line width=2pt] (nSC) -- (sumK3);
+\draw[->,line width=2pt] (sumK3) -- (nX4);
+
+\draw[->,line width=2pt] (nX4) -- (sumF);
+\draw[->,line width=2pt] (nSB) -- (sumF);
+\draw[->,line width=2pt] (nB5) -- (sumF);
+\draw[->,line width=2pt] (nB4) -- (sumF);
+\draw[->,line width=2pt] (sumF) -- (nW);
+
+\node[sumBox] (sumS) at ($(W)+(0,-4.5)$) {$\sum_{x,\ell_{24},\ell_{34}}$};
+
+\node[tensor] (nA) at ($(sumS)+(0,-4)$) {$A_{\text{coh}}$};
+
+\draw[->,line width=2pt] (nW) -- (sumS);
+\draw[->,line width=2pt] (sumS) -- (nA);
+
+\end{tikzpicture}

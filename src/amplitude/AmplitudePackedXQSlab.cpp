@@ -9,7 +9,7 @@ std::vector<PackedAmplitudeQSlab> choose_q_slabs_for_xslice_half_sjC(
     const AmplitudeInputSupportPlan_HalfSjC& xslice_full_support,
     const AmplitudeInputSupportPlan_HalfSjC& wing_support,
     const RangeBlockSupport1D& T1,
-    const RangeBlockSupport1D& T3,
+    const RangeBlockSupport1D& T2,
     const PackedAmplitudeXQSlabOptions& opt,
     std::uint64_t fixed_bytes)
 {
@@ -17,7 +17,7 @@ std::vector<PackedAmplitudeQSlab> choose_q_slabs_for_xslice_half_sjC(
     const std::uint64_t budget = xqslab_memory_budget(opt);
 
     const std::uint64_t wing_bytes = xqslab_wing_payload_bytes(wing_support);
-    const std::uint64_t T_bytes = xqslab_T1T3_payload_bytes(T1, T3);
+    const std::uint64_t T_bytes = xqslab_T1T2_payload_bytes(T1, T2);
     const std::uint64_t q_metadata = xslice_full_support.sjC.metadata_bytes()
         + static_cast<std::uint64_t>(xslice_full_support.sjC_map.size() * sizeof(AmplitudeSjCHalfBlockMap));
 
@@ -275,10 +275,10 @@ PackedAmplitudeXQResult contract_packed_amplitude_xqslab_streamed_generated_supp
             PackedQLocalValueWorkspace vws;
 
             t0 = clock::now();
-            if (order == WingExecutionOrder::LeftThenRight) {
-                build_T3_support_qlocal_slice_into(wing_support, 0u, sws.T3, contraction_options);
-                vws.T3.ensure(std::max<std::size_t>(1u, static_cast<std::size_t>(sws.T3.packed_values)));
-                fill_T3_values_packed_slice(wing_support, sj, packed_B, sws.T3, 0u, vws.T3.ptr(), contraction_options);
+            if (order == WingExecutionOrder::T2ThenT1) {
+                build_T2_support_qlocal_slice_into(wing_support, 0u, sws.T2, contraction_options);
+                vws.T2.ensure(std::max<std::size_t>(1u, static_cast<std::size_t>(sws.T2.packed_values)));
+                fill_T2_values_packed_slice(wing_support, sj, packed_B, sws.T2, 0u, vws.T2.ptr(), contraction_options);
 
                 build_T1_support_qlocal_slice_into(wing_support, 0u, sws.T1, contraction_options);
                 vws.T1.ensure(std::max<std::size_t>(1u, static_cast<std::size_t>(sws.T1.packed_values)));
@@ -288,20 +288,20 @@ PackedAmplitudeXQResult contract_packed_amplitude_xqslab_streamed_generated_supp
                 vws.T1.ensure(std::max<std::size_t>(1u, static_cast<std::size_t>(sws.T1.packed_values)));
                 fill_T1_values_packed_slice(wing_support, sj, packed_B, sws.T1, 0u, vws.T1.ptr(), contraction_options);
 
-                build_T3_support_qlocal_slice_into(wing_support, 0u, sws.T3, contraction_options);
-                vws.T3.ensure(std::max<std::size_t>(1u, static_cast<std::size_t>(sws.T3.packed_values)));
-                fill_T3_values_packed_slice(wing_support, sj, packed_B, sws.T3, 0u, vws.T3.ptr(), contraction_options);
+                build_T2_support_qlocal_slice_into(wing_support, 0u, sws.T2, contraction_options);
+                vws.T2.ensure(std::max<std::size_t>(1u, static_cast<std::size_t>(sws.T2.packed_values)));
+                fill_T2_values_packed_slice(wing_support, sj, packed_B, sws.T2, 0u, vws.T2.ptr(), contraction_options);
             }
-            result.timings.T1T3 += xqslab_seconds_since(t0);
+            result.timings.T1T2 += xqslab_seconds_since(t0);
             result.stats.T1_values_total += sws.T1.packed_values;
-            result.stats.T3_values_total += sws.T3.packed_values;
+            result.stats.T2_values_total += sws.T2.packed_values;
 
             t0 = clock::now();
             const std::vector<PackedAmplitudeQSlab> qslabs =
                 choose_q_slabs_for_xslice_half_sjC(xslice_full_support,
                                                    wing_support,
                                                    sws.T1,
-                                                   sws.T3,
+                                                   sws.T2,
                                                    opt,
                                                    fixed_bytes);
             result.timings.planning += xqslab_seconds_since(t0);
@@ -353,8 +353,8 @@ PackedAmplitudeXQResult contract_packed_amplitude_xqslab_streamed_generated_supp
                     packed_B,
                     sws.T1,
                     vws.T1.ptr(),
-                    sws.T3,
-                    vws.T3.ptr(),
+                    sws.T2,
+                    vws.T2.ptr(),
                     0u,
                     contraction_options,
                     opt.print_contraction_stats ? &result.stats : nullptr

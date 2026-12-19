@@ -560,29 +560,30 @@ AmplitudeInputSupportPlan build_amplitude_input_support_plan(
 
 
 // ============================================================================
-// Plan-A intermediate support
+// Section 6 intermediate supports
 // ============================================================================
 //
-// Current contraction tree:
+// The packed sjA through sjE carry the weighted S_A through S_E entries.
+// At fixed x the left branch produces T1 and L, the right branch T2 and R.
 //
 //   T1(l25,l45,k4,l35,x)
 //      = sum_k5 sjA(k5,l25,x) sjB(k5,l45,k4,l35,x) B5(k5,l45,l25,l35)
 //
-//   T2(l25,k4,l24,l34,l35,x)
+//   L(l25,k4,l24,l34,l35,x)
 //      = sum_l45 T1(l25,l45,k4,l35,x) B4(l45,k4,l24,l34)
 //
-//   T3(l25,l23,k3,l24,x)
+//   T2(l25,l23,k3,l24,x)
 //      = sum_k2 sjE(k2,l25,x) sjD(k2,l23,k3,l24,x) B2(k2,l23,l25,l24)
 //
-//   T4(l25,k3,l24,l34,l35,x)
-//      = sum_l23 T3(l25,l23,k3,l24,x) B3(l23,k3,l34,l35)
+//   R(l25,k3,l24,l34,l35,x)
+//      = sum_l23 T2(l25,l23,k3,l24,x) B3(l23,k3,l34,l35)
 //
 // We store each intermediate as range blocks over l25:
 //
 //   T1 block (x,l45,k4,l35)       -> l25 range
-//   T2 block (x,k4,l24,l34,l35)   -> l25 range
-//   T3 block (x,l23,k3,l24)       -> l25 range
-//   T4 block (x,k3,l24,l34,l35)   -> l25 range
+//   L  block (x,k4,l24,l34,l35)   -> l25 range
+//   T2 block (x,l23,k3,l24)       -> l25 range
+//   R  block (x,k3,l24,l34,l35)   -> l25 range
 //
 // ============================================================================
 
@@ -640,16 +641,16 @@ struct CoverRangeBuilder {
 };
 
 enum class WingExecutionOrder {
-    RightThenLeft, // Plan A: T1 -> T2, then T3 -> T4
-    LeftThenRight  // Plan B: T3 -> T4, then T1 -> T2
+    T1ThenT2, // Build the left branch first
+    T2ThenT1  // Build the right branch first
 };
 
 inline const char* to_string(WingExecutionOrder order) noexcept {
     switch (order) {
-        case WingExecutionOrder::RightThenLeft:
-            return "Plan A: right wing first, left wing second";
-        case WingExecutionOrder::LeftThenRight:
-            return "Plan B: left wing first, right wing second";
+        case WingExecutionOrder::T1ThenT2:
+            return "Plan A: T1 then T2";
+        case WingExecutionOrder::T2ThenT1:
+            return "Plan B: T2 then T1";
     }
     
     return "Unknown";

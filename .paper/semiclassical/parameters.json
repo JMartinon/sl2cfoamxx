@@ -1,0 +1,154 @@
+{
+  "original_sha256": {
+    "data_gamma1p2.txt": "eb3ad30368fa50aa2a0fa712b048c9c375e4dc286d447dfc4167ed3f41955266",
+    "eprl_nnlo/coefficients_nnlo_gamma1p2.json": "20aae3a59d7f9d1633bb24b9a8508f9552ac5cfa066a6b6ddfe16c15b99d4ce8",
+    "eprl_nnlo/plots_gamma1p2/phase_parameters.json": "f83b402ee95d56af5b28535c4d44a32000d4d8c2cecc6297fec361e3a160e50d",
+    "data_gamma2.txt": "7cb366fc69cf0cdee89dc82715d9a56e29be776109f330a944ac344a61810dc9",
+    "eprl_nnlo/coefficients_nnlo_gamma2.json": "ff457120384690fd5c7fc05486925ab8329a0eb0f13d535c0c3efaeafa6420b1",
+    "eprl_nnlo/plots_gamma2/phase_parameters.json": "b17325b495d913f36af51c7ca9a5dcfef259a662322fc57fba44dd26deeaedf3"
+  },
+  "figure_07": {
+    "lambda_min": 20,
+    "lambda_max": 80,
+    "fixed_Dl": [
+      0,
+      10,
+      20
+    ],
+    "lorentzian_gamma2_brown": {
+      "lambda_lt_70_Dl": 32,
+      "lambda_ge_70_Dl": 40,
+      "transition_lambda": 70
+    }
+  },
+  "cases": {
+    "euclidean-gamma1p2": {
+      "geometry": "Euclidean",
+      "gamma": 1.2,
+      "scale_power": 7,
+      "alpha": 1.4606487575008487e-07,
+      "beta": 2.4825346171427016,
+      "A": 5.305054122646881e-07,
+      "omega_physical": 9.117382909684876,
+      "eta0": {
+        "delta": 1.462271076218769e-15,
+        "kappa1": [
+          -5.0180183785859285,
+          0.9316328007883641
+        ],
+        "kappa2": [
+          9.61827200418577,
+          -3.1101283341158137
+        ]
+      },
+      "eta1": {
+        "delta": 1.462271076218769e-15,
+        "kappa1": [
+          -19.181952804815474,
+          0.931632800788357
+        ],
+        "kappa2": [
+          196.63383821622443,
+          -16.134462744642292
+        ]
+      },
+      "shifted_count": 420
+    },
+    "euclidean-gamma2": {
+      "geometry": "Euclidean",
+      "gamma": 2.0,
+      "scale_power": 9,
+      "alpha": -2.3257651982078187e-07,
+      "beta": 2.48253462008885,
+      "A": 7.164877193979813e-09,
+      "omega_physical": 9.117382909684878,
+      "eta0": {
+        "delta": -3.3306690738754696e-15,
+        "kappa1": [
+          -2.1815429687500965,
+          0.9687753459937909
+        ],
+        "kappa2": [
+          1.872284138871919,
+          -0.8905861335478562
+        ]
+      },
+      "eta1": {
+        "delta": -3.3306690738754696e-15,
+        "kappa1": [
+          -21.381542968750086,
+          0.9687753459937909
+        ],
+        "kappa2": [
+          248.249159138874,
+          -19.377788013752024
+        ]
+      },
+      "shifted_count": 1099
+    },
+    "lorentzian-gamma1p2": {
+      "geometry": "Lorentzian",
+      "gamma": 1.2,
+      "scale_power": 15,
+      "alpha": 1.8843636517829054e-07,
+      "beta": 4.591595791563154,
+      "A": 1.273119301243455e-15,
+      "omega_physical": 0.11554019500360439,
+      "eta0": {
+        "delta": 1.1110298266107135,
+        "kappa1": [
+          -4.833124173434125,
+          -4.189130212138686
+        ],
+        "kappa2": [
+          7.395187722691915,
+          32.359421098542825
+        ]
+      },
+      "eta1": {
+        "delta": -1.4329819728039728,
+        "kappa1": [
+          1.394278293188196,
+          0.1259668050466125
+        ],
+        "kappa2": [
+          -9.006866405161432,
+          -2.1515960003975696
+        ]
+      },
+      "shifted_count": 261
+    },
+    "lorentzian-gamma2": {
+      "geometry": "Lorentzian",
+      "gamma": 2.0,
+      "scale_power": 17,
+      "alpha": 3.5920717600390617e-07,
+      "beta": 4.591595789068351,
+      "A": 1.1671438262844752e-17,
+      "omega_physical": 0.192566991672674,
+      "eta0": {
+        "delta": 1.5883995803423978,
+        "kappa1": [
+          -4.593809486770983,
+          -4.549758387464065
+        ],
+        "kappa2": [
+          -5.198917608254106,
+          42.13433715947443
+        ]
+      },
+      "eta1": {
+        "delta": -2.651620085348747,
+        "kappa1": [
+          5.444187815439969,
+          5.6325609214751555
+        ],
+        "kappa2": [
+          -5.846899853697238,
+          0.6828341824183966
+        ]
+      },
+      "shifted_count": 662
+    }
+  }
+}

@@ -27,7 +27,7 @@
   </defs>
 
   <rect class="shared" x="106" y="24" width="348" height="66" rx="8"/>
-  <text class="label" x="280" y="51">Boundary data and cutoff</text>
+  <text class="label" x="280" y="51">Boundary data and truncation</text>
   <text class="detail" x="280" y="75">spins, γ, Δℓ, boundary state</text>
   <path class="line" d="M 280 90 V 122"/>
 

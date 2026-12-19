@@ -387,7 +387,7 @@ FullTensorAutoOptions::FullTensorAutoOptions()
     // part of the value computation.  Keep the default fast/silent here.
     contraction_options.count_seed_nnz = false;
     contraction_options.count_stack_nnz = false;
-    contraction_options.count_CT2_nnz = false;
+    contraction_options.count_D_R_nnz = false;
 }
 
 void FullTensorAutoResult::print_summary(std::ostream& os) const

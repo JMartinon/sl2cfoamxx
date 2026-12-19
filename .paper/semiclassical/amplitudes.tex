@@ -1,0 +1,72 @@
+% LO, NLO and NNLO columns store the cumulative curves F^(0), F^(1), F^(2).
+% The brown display curve uses Dl=32 below lambda=70 and Dl=40 thereafter.
+% The table uses only measurements at the indicated truncation.
+\providecommand{\AsymptoticLambdaMin}{20}
+% Marker spacing on the interpolated series.
+\providecommand{\AsymptoticMarkRepeat}{2}
+\providecommand{\AsymptoticEuclideanMax}{80}
+\providecommand{\AsymptoticLorentzianMax}{80}
+\begingroup
+\definecolor{asymNLO}{HTML}{D55E00}
+\definecolor{asymNNLO}{HTML}{5B2A86}
+\definecolor{asymdl0}{HTML}{0072B2}
+\definecolor{asymdl10}{HTML}{56B4E9}
+\definecolor{asymdl20}{HTML}{009E73}
+\definecolor{asymdlhigh}{HTML}{654321}
+
+\pgfplotsset{alternate markers/.style={
+ restrict expr to domain={mod(\thisrow{lambda}-\AsymptoticLambdaMin,\AsymptoticMarkRepeat)}{0:0},
+ unbounded coords=discard,mark size=1.05pt,mark options={solid},forget plot}}
+\newcommand{\plotAsymptotics}[2]{%
+\addplot[black,densely dashed,line width=.85pt,forget plot] table[x=lambda,y=LO] {data/asymptotics/#1-theory.dat};
+\addplot[asymNLO,dash dot,line width=.95pt,forget plot] table[x=lambda,y=NLO] {data/asymptotics/#1-theory.dat};
+\addplot[asymNNLO,solid,line width=1pt,forget plot] table[x=lambda,y=NNLO] {data/asymptotics/#1-theory.dat};
+\addplot[asymdl0,solid,line width=.55pt,no markers] table[x=lambda,y=dl0] {data/asymptotics/#1-cubic.dat};
+\addlegendentry{$\Dl=0$}
+\addplot[asymdl10,solid,line width=.55pt,no markers] table[x=lambda,y=dl10] {data/asymptotics/#1-cubic.dat};
+\addlegendentry{$\Dl=10$}
+\addplot[asymdl20,solid,line width=.55pt,no markers] table[x=lambda,y=dl20] {data/asymptotics/#1-cubic.dat};
+\addlegendentry{$\Dl=20$}
+\ifnum#2=1\relax
+\addplot[asymdlhigh,solid,line width=.55pt,no markers] table[x=lambda,y=dlHigh] {data/asymptotics/lorentzian-gamma2-cubic.dat};
+\addlegendentry{$\Dl=32\rightarrow 40$}
+\fi
+\addplot[asymdl0,only marks,mark=*,alternate markers] table[x=lambda,y=dl0] {data/asymptotics/#1-points.dat};
+\addplot[asymdl10,only marks,mark=*,alternate markers] table[x=lambda,y=dl10] {data/asymptotics/#1-points.dat};
+\addplot[asymdl20,only marks,mark=*,alternate markers] table[x=lambda,y=dl20] {data/asymptotics/#1-points.dat};
+\ifnum#2=1\relax
+\addplot[asymdlhigh,only marks,mark=*,alternate markers] table[x=lambda,y=dlHigh] {data/asymptotics/lorentzian-gamma2-points.dat};
+\fi
+}
+\begin{tikzpicture}
+\begin{groupplot}[
+ group style={group size=2 by 2,horizontal sep=1.65cm,vertical sep=3.1cm},
+ width=.385\textwidth,height=3.85cm,scale only axis,
+ xmin=\AsymptoticLambdaMin,restrict x to domain=\AsymptoticLambdaMin:10000,xlabel={$\lambda$},
+ tick label style={font=\scriptsize},label style={font=\small},
+ title style={font=\small},axis line style={black!55},tick style={black!55},
+ grid=major,major grid style={black!9},minor tick num=0,
+ scaled ticks=false,unbounded coords=jump,
+ legend style={at={(.5,-.26)},anchor=north,draw=none,font=\scriptsize,
+   legend columns=3,column sep=3pt,row sep=1pt},legend cell align=left,
+ ]
+\nextgroupplot[title={Euclidean, $\gamma=1.2$},xmax=\AsymptoticEuclideanMax,restrict x to domain=\AsymptoticLambdaMin:\AsymptoticEuclideanMax,ymin=-5.7,ymax=5.7,ylabel={$10^{7}F_{\Dl}(\lambda)$},xtick distance=10]
+\plotAsymptotics{euclidean-gamma1p2}{0}
+\nextgroupplot[title={Euclidean, $\gamma=2.0$},xmax=\AsymptoticEuclideanMax,restrict x to domain=\AsymptoticLambdaMin:\AsymptoticEuclideanMax,ymin=-7.6,ymax=7.6,ylabel={$10^{9}F_{\Dl}(\lambda)$},xtick distance=10]
+\plotAsymptotics{euclidean-gamma2}{0}
+\nextgroupplot[title={Lorentzian, $\gamma=1.2$},xmax=\AsymptoticLorentzianMax,restrict x to domain=\AsymptoticLambdaMin:\AsymptoticLorentzianMax,ymin=-1.6,ymax=1.6,ylabel={$10^{15}F_{\Dl}(\lambda)$},xtick distance=10]
+\plotAsymptotics{lorentzian-gamma1p2}{0}
+\nextgroupplot[legend columns=2,title={Lorentzian, $\gamma=2.0$},xmax=\AsymptoticLorentzianMax,restrict x to domain=\AsymptoticLambdaMin:\AsymptoticLorentzianMax,ymin=-1.7,ymax=1.7,ylabel={$10^{17}F_{\Dl}(\lambda)$},xtick distance=10]
+\plotAsymptotics{lorentzian-gamma2}{1}
+\end{groupplot}
+\path (group c1r2.south west) -- (group c2r2.south east)
+ node[midway,below=2.0cm] {\begin{tikzpicture}[baseline=-.5ex]
+ \draw[black,densely dashed,line width=.85pt] (0,0)--(.8,0);
+ \node[anchor=west,font=\small] at(.85,0){LO};
+ \draw[asymNLO,dash dot,line width=.95pt] (2.1,0)--(2.9,0);
+ \node[anchor=west,font=\small] at(2.95,0){LO + NLO};
+ \draw[asymNNLO,line width=1pt] (5.3,0)--(6.1,0);
+ \node[anchor=west,font=\small] at(6.15,0){LO + NLO + NNLO};
+ \end{tikzpicture}};
+\end{tikzpicture}
+\endgroup

@@ -66,7 +66,7 @@ inline std::vector<int> amplitude_half_sjC_make_value_to_index_map(
 // Single-amplitude support plan with half-stored sjC.
 //
 // This intentionally derives from AmplitudeInputSupportPlan so existing booster
-// filling and q-local T1/T3 builders, which only need the non-sjC parts or the
+// filling and q-local T1/T2 builders, which only need the non-sjC parts or the
 // stored sjC range for canonical q blocks, can keep accepting it as a base ref.
 struct AmplitudeInputSupportPlan_HalfSjC : public AmplitudeInputSupportPlan {
     // plan.sjC.blocks contains physical storage-owning blocks only.
@@ -264,15 +264,9 @@ inline AmplitudeChannels make_amplitude_channels_for_coherent_boosters(
     return ch;
 }
 
-// Static coherent-booster support from full tensor channels.
-//
-// This is the support builder that should be used before
-// fill_packed_amplitude_coherent_boosters_via_canonical(...).  It builds only
-// B2..B5 packed supports over the full virtual intertwiner/ell ranges and leaves sjX storage
-// empty, because sjA..sjE are generated later by the shared coherent C1
-// contraction from its own C1-dependent support.  In other words: this support
-// describes the already-projected coherent booster tensors, not a fixed-boundary intertwiner
-// single amplitude.
+// Direct coherent projection needs B2 through B5 over the full virtual
+// intertwiner and spin ranges. Leave the 6j supports empty here. The C1
+// contraction builds them for its active boundary coefficients.
 AmplitudeInputSupportPlan_HalfSjC build_amplitude_static_booster_support_plan_half_sjC(
     const B4Spins& s,
     int Dl,
