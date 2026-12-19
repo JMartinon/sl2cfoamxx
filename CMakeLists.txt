@@ -39,8 +39,6 @@ endif()
 option(ENABLE_CUDA        "Build the production NVIDIA GPU backends" OFF)
 option(ENABLE_NATIVE_ARCH "Compile host code for the local CPU" ON)
 option(ENABLE_FAST_MATH   "Enable CUDA fast math in production GPU kernels" ON)
-option(SL2CFOAMXX_ENERGY_WEIGHTS
-  "Use experimental energy weights in the CPU booster recurrence" OFF)
 option(BUILD_TESTING       "Build public API integration tests" OFF)
 option(SL2CFOAMXX_BUILD_PYTHON
        "Build the Python API (downloads pinned nanobind into third-party/)" OFF)
@@ -283,7 +281,6 @@ set_target_properties(sl2cfoamxx PROPERTIES
 
 target_compile_features(sl2cfoamxx PUBLIC cxx_std_20)
 target_compile_definitions(sl2cfoamxx PRIVATE
-  $<$<BOOL:${SL2CFOAMXX_ENERGY_WEIGHTS}>:SL2CFOAMXX_ENERGY_WEIGHTS=1>
   SL2CFOAMXX_COMPILED_WITH_CUDA=$<BOOL:${ENABLE_CUDA}>)
 target_include_directories(sl2cfoamxx
   PUBLIC
@@ -528,9 +525,6 @@ endif()
 if(BUILD_TESTING)
   foreach(name booster_recurrence closed_seed gaussian_constructor b4_blocks)
     add_executable(test_${name} tests/test_${name}.cpp)
-    # These tests instantiate the internal booster templates directly.
-    target_compile_definitions(test_${name} PRIVATE
-      $<$<BOOL:${SL2CFOAMXX_ENERGY_WEIGHTS}>:SL2CFOAMXX_ENERGY_WEIGHTS=1>)
     target_include_directories(test_${name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/src")
     target_compile_options(test_${name} PRIVATE ${_cpu_options})
     target_link_libraries(test_${name} PRIVATE sl2cfoamxx::sl2cfoamxx OpenMP::OpenMP_CXX)
@@ -624,5 +618,4 @@ if(ENABLE_CUDA)
   message(STATUS "  CUDA arches      : ${CUDA_ARCHITECTURES}")
   message(STATUS "  cuTENSOR         : ${CUTENSOR_LIBRARY}")
 endif()
-message(STATUS "  energy weights   : ${SL2CFOAMXX_ENERGY_WEIGHTS}")
 message(STATUS "  tests            : ${BUILD_TESTING}")
