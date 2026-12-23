@@ -398,15 +398,24 @@ Only $Q(t+1)$, $Q(t)$, and the term proportional to $\rho$ vary over the
 quadrature nodes. The remaining factors depend on discrete geometry and
 the fixed external representations.
 
-### Choosing a valid branch
+### Combining the admissible branches
 
 The compiler visits $J_1$, then $J_2$, then $J$ in increasing order, with
-unit steps in ordinary-spin notation. It prefers the first branch when
-$J_1>k_1$ and its left-hand geometric radicand is positive. Otherwise it
-tries the second branch with $J_2>k_2$, and finally the third with $J>k$.
-Each selected relation reads cells already available in that ordering.
-Initial, minimal-boundary, and exceptional-diagonal cells are marked as
-protected and are not overwritten by this general traversal.
+unit steps in ordinary-spin notation. It retains every admissible raising
+branch with a nonzero left-hand coefficient. Each reads cells already
+available in that ordering. The traversal leaves initial, minimal-boundary
+and exceptional-diagonal cells intact.
+
+At a target $(t_1,t_2,t_3)=(J_1,J_2,J)$, let $v_r$ be the prediction
+from raising spin $r$ by one. With $(\rho_3,k_3)=(\rho,k)$ the update is
+
+$$
+w_r = \frac{(t_r^2-k_r^2)(t_r^2+\rho_r^2)}{t_r^2(2t_r+1)}, \qquad
+Z_{\rm out} = \frac{\sum_r w_r v_r}{\sum_r w_r}.
+$$
+
+Only active branches enter the sums, so $t_r>k_r$ for every weight
+evaluated here. A single prediction is used directly.
 
 The displayed coefficients apply when their associated predecessor is
 physical. They must not be evaluated literally at every formal boundary.
@@ -468,8 +477,9 @@ The recurrence separates naturally into a discrete traversal and arithmetic
 at the quadrature nodes. `PureGeomCacheZ` records triangle-dependent square
 roots and branch choices. `KappaTapeZ::compile` then includes the fixed
 external $(\rho_1,k_1)$ and $(\rho_2,k_2)$ factors and emits the ordered
-operations needed for one virtual $k$. Consecutive operations of the same
-branch are grouped into chunks, while their dependency order is preserved.
+operations needed for one virtual $k$. Consecutive operations with the same
+active branches and external weights are grouped into chunks in dependency
+order. The coupled weight is tabulated for each spin and spectral node.
 
 After division by $L_1$ or its second-branch counterpart, an update has the
 form

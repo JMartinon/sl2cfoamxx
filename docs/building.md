@@ -146,6 +146,13 @@ These are defaults for a fresh build directory. Pass overrides as
 | `SL2CFOAMXX_BUILD_MATHEMATICA` | `OFF` | Build the LibraryLink wrapper using the installed Wolfram SDK. |
 | `BUILD_TESTING` | `OFF` | Build/register public API integration tests; enabled wrappers add their integration tests. |
 
+The CPU booster recurrence combines all admissible raising branches using
+energy weights. For physical target spin $t$ and representation $(\rho,\nu)$,
+the weight is $W=(t^2-\nu^2)(t^2+\rho^2)/(t^2(2t+1))$.
+A single admissible prediction is used directly. Existing tensor files
+do not record the weighting rule. Use a fresh tensor directory to
+recompute results previously cached with a different rule.
+
 `ENABLE_NATIVE_ARCH=ON` adds `-march=native` to host C++ compilation. It may
 improve CPU performance by using the build machine's instruction set, but the
 binary may then fail on older or different CPUs. Set
